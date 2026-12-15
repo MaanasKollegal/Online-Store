@@ -1,5 +1,7 @@
 {
-  "npm.packageManager": "pnpm",
+  "npm.packageManager": "npm",
+  // Tailwind 4 syntax (@theme, @apply) in CSS files, with the Tailwind extension.
+  "files.associations": { "*.css": "tailwindcss" },
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "[typescript]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode",
