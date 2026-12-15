@@ -1,67 +1,155 @@
-# Payload Blank Template
+# Online Store
 
-This template comes configured with the bare minimum to get started on anything you need.
+A small online store for clothing, sauces and jewelry, built with
+**Next.js 16** (App Router, React 19, TypeScript) and **Payload CMS 3** (admin
+panel, database and API in the same app), with **Tailwind CSS 4** for styling
+and **SQLite** for local data.
 
-## Quick start
+The store is built in phases, and each phase stops for review:
 
-This template can be deployed directly from our Cloud hosting and it will setup MongoDB and cloud S3 object storage for media.
+| Phase | What it adds                                                            | Status          |
+| ----- | ----------------------------------------------------------------------- | --------------- |
+| 1     | Catalog: collections, products, photos, storefront pages, admin panel   | **This branch** |
+| 2     | Cart, delivery options (local drop-off and California shipping), orders | Next            |
+| 3     | Stripe payments in test mode                                            |                 |
+| 4     | Polish: policy pages, emails, SEO, accessibility pass                   |                 |
+| 5     | Run on the store laptop, then hosting and a domain                      |                 |
 
-## Quick Start - local setup
+The earlier Django prototype is kept on the `django-prototype` branch.
 
-To spin up this template locally, follow these steps:
+![Home page](docs/screenshots/store-home.jpg)
 
-### Clone
+---
 
-After you click the `Deploy` button above, you'll want to have standalone copy of this repo on your machine. If you've already cloned this repo, skip to [Development](#development).
+## Quick start (Windows, macOS or Linux)
 
-### Development
+### 1. Install the tools (once)
 
-1. First [clone the repo](#clone) if you have not done so already
-2. `cd my-project && cp .env.example .env` to copy the example environment variables. You'll need to add the `MONGODB_URL` from your Cloud project to your `.env` if you want to use S3 storage and the MongoDB database that was created for you.
+- **Node.js 24 LTS** (or 22 LTS) from <https://nodejs.org>. Check with `node -v`.
+  `package.json` → `engines` lists the exact versions Payload supports.
+- **Git** from <https://git-scm.com>.
+- **VS Code**. When you open the folder it suggests the recommended extensions
+  (ESLint, Prettier, Tailwind CSS, Vitest, Playwright). Install them.
 
-3. `pnpm install && pnpm dev` to install dependencies and start the dev server
-4. open `http://localhost:3000` to open the app in your browser
+npm comes with Node. This project uses **npm only** (no pnpm or yarn), and
+`package-lock.json` pins every dependency version.
 
-That's it! Changes made in `./src` will be reflected in your app. Follow the on-screen instructions to login and create your first admin user. Then check out [Production](#production) once you're ready to build and serve your app, and [Deployment](#deployment) when you're ready to go live.
+### 2. Get the code and install dependencies
 
-#### Docker (Optional)
+```powershell
+git clone https://github.com/MaanasKollegal/Online-Store.git
+cd Online-Store
+git switch feature/nextjs-payload   # until this branch is merged into main
+npm install
+```
 
-If you prefer to use Docker for local development instead of a local MongoDB instance, the provided docker-compose.yml file can be used.
+### 3. Create your `.env`
 
-To do so, follow these steps:
+`.env` holds secrets and is never committed. Start from the example:
 
-- Modify the `MONGODB_URL` in your `.env` file to `mongodb://127.0.0.1/<dbname>`
-- Modify the `docker-compose.yml` file's `MONGODB_URL` to match the above `<dbname>`
-- Run `docker-compose up` to start the database, optionally pass `-d` to run in the background.
+```powershell
+# PowerShell
+Copy-Item .env.example .env
+# macOS / Linux / Git Bash
+cp .env.example .env
+```
 
-## How it works
+Then set `PAYLOAD_SECRET` in `.env` to a long random string. This prints one:
 
-The Payload config is tailored specifically to the needs of most websites. It is pre-configured in the following ways:
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-### Collections
+Every variable is explained in [`.env.example`](.env.example).
 
-See the [Collections](https://payloadcms.com/docs/configuration/collections) docs for details on how to extend this functionality.
+### 4. Add sample products (optional) and start the site
 
-- #### Users (Authentication)
+```powershell
+npm run seed     # 3 collections, 12 products, 1 draft, placeholder photos
+npm run dev
+```
 
-  Users are auth-enabled collections that have access to the admin panel.
+- Store: <http://localhost:3000>
+- Admin: <http://localhost:3000/admin>. The first time, it asks you to create
+  the first account, which becomes the admin.
 
-  For additional help, see the official [Auth Example](https://github.com/payloadcms/payload/tree/3.x/examples/auth) or the [Authentication](https://payloadcms.com/docs/authentication/overview#authentication-overview) docs.
+The database is the file `online-store.db` and uploaded photos go in `media/`.
+Both are git-ignored. Back them up if they hold real products.
 
-- #### Media
+To start over with fresh sample data: stop the dev server, then
+`npm run seed:reset` (this **deletes** every product, collection and photo).
 
-  This is the uploads enabled collection. It features pre-configured sizes, focal point and manual resizing to help you manage your pictures.
+---
 
-### Docker
+## Scripts
 
-Alternatively, you can use [Docker](https://www.docker.com) to spin up this template locally. To do so, follow these steps:
+| Command                       | What it does                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `npm run dev`                 | Dev server with hot reload on port 3000. Creates or updates database tables automatically. |
+| `npm run devsafe`             | Same, after deleting the `.next` cache (use if the dev server acts strangely).             |
+| `npm run build` / `npm start` | Production build, then serve it.                                                           |
+| `npm run seed`                | Add sample data to an empty store.                                                         |
+| `npm run seed:reset`          | Delete the catalog and re-add sample data.                                                 |
+| `npm run typecheck`           | TypeScript check (`tsc --noEmit`).                                                         |
+| `npm run lint`                | ESLint (Next.js rules + TypeScript).                                                       |
+| `npm run test:int`            | Integration tests with Vitest, on a separate test database.                                |
+| `npm run test:e2e`            | Browser tests with Playwright (starts the dev server if needed).                           |
+| `npm test`                    | Both test suites.                                                                          |
+| `npm run generate:types`      | Regenerate `src/payload-types.ts` after changing a collection or field.                    |
+| `npm run generate:importmap`  | Regenerate the admin's import map after adding custom admin components.                    |
 
-1. Follow [steps 1 and 2 from above](#development), the docker-compose file will automatically use the `.env` file in your project root
-1. Next run `docker-compose up`
-1. Follow [steps 4 and 5 from above](#development) to login and create your first admin user
+The first time you run the e2e tests, install the browser with
+`npx playwright install chromium`.
 
-That's it! The Docker instance will help you get up and running quickly while also standardizing the development environment across your teams.
+---
 
-## Questions
+## Project layout
 
-If you have any issues or questions, reach out to us on [Discord](https://discord.com/invite/payload) or start a [GitHub discussion](https://github.com/payloadcms/payload/discussions).
+```text
+src/
+  app/
+    (frontend)/            Storefront (your code): layout, pages, styles.css
+      page.tsx             /                home
+      shop/[slug]/         /shop/sauces     one collection
+      products/[slug]/     /products/...    product page
+      search/              /search?q=       search results
+      about/               /about
+      not-found.tsx        404 page
+    (payload)/             Admin panel and REST/GraphQL API (generated by Payload; rarely edited)
+  collections/             Database tables: Categories, Media, Users, Products (override)
+  globals/SiteSettings.ts  Store name, logo, colours, home page text, contact details
+  access/                  Who may read or change what
+  plugins.ts               Ecommerce plugin setup (products, carts, orders, ...)
+  payload.config.ts        Payload's main config: database, collections, admin
+  lib/                     Storefront helpers: queries.ts (all DB reads), money, images, ...
+  components/              React components for the storefront
+  seed/                    Sample data script
+  payload-types.ts         Generated TypeScript types (don't edit by hand)
+tests/
+  int/                     Vitest integration tests
+  e2e/                     Playwright browser tests
+docs/
+  ARCHITECTURE.md          How it fits together, and why
+  ADMIN-GUIDE.md           Day-to-day use of the admin panel (no code)
+  phases/PHASE-1.md        What Phase 1 delivered and how it was checked
+```
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): request flow, data model,
+  access rules, images, styling, testing, and known limitations.
+- [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md): adding products and photos,
+  drafts, sales, collections, site settings.
+- [CONTRIBUTING.md](CONTRIBUTING.md): branches, commit messages, pull requests
+  and the checks to run before pushing.
+- [docs/phases/PHASE-1.md](docs/phases/PHASE-1.md): Phase 1 summary.
+
+## Troubleshooting
+
+- **"SQLITE_BUSY" when seeding**: stop `npm run dev` first; only one process
+  should write to the database file at a time.
+- **Admin looks unstyled or the dev server errors after pulling changes**: run
+  `npm install`, then `npm run devsafe`.
+- **TypeScript errors after changing a collection**: run `npm run generate:types`.
+- **Port 3000 is in use**: `npx next dev -p 3001` (and set `NEXT_PUBLIC_SERVER_URL`
+  in `.env` to match).
