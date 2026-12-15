@@ -7,7 +7,14 @@ const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
 
 const nextConfig: NextConfig = {
+  // Lets Turbopack find the admin panel's Sass files on Windows. Payload's own
+  // ecommerce template sets this "until Next.js fixes Turbopack Sass
+  // resolution" (https://github.com/vercel/next.js/issues/86431). Harmless elsewhere.
+  sassOptions: {
+    loadPaths: ['./node_modules/@payloadcms/ui/dist/scss/'],
+  },
   images: {
+    // next/image may only optimise images served by Payload's media endpoint.
     localPatterns: [
       {
         pathname: '/api/media/file/**',
