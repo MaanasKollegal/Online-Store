@@ -1,59 +1,107 @@
-import { headers as getHeaders } from 'next/headers.js'
 import Image from 'next/image'
-import { getPayload } from 'payload'
-import React from 'react'
-import { fileURLToPath } from 'url'
+import Link from 'next/link'
 
-import config from '@/payload.config'
-import './styles.css'
+import { ImagePlaceholder } from '@/components/ImagePlaceholder'
+import { ProductGrid } from '@/components/ProductGrid'
+import { RichText } from '@/components/RichText'
+import { asMedia, mediaUrl } from '@/lib/media'
+import { getHomeProducts, getSiteSettings, getVisibleCategories } from '@/lib/queries'
+import { whatsappLink } from '@/lib/whatsapp'
 
+/** Home page: hero, collection cards, featured products, About strip. */
 export default async function HomePage() {
-  const headers = await getHeaders()
-  const payloadConfig = await config
-  const payload = await getPayload({ config: payloadConfig })
-  const { user } = await payload.auth({ headers })
-
-  const fileURL = `vscode://file/${fileURLToPath(import.meta.url)}`
+  const [settings, categories, { products, isFallback }] = await Promise.all([
+    getSiteSettings(),
+    getVisibleCategories(),
+    getHomeProducts(),
+  ])
+  const heroImage = asMedia(settings.heroImage)
+  const whatsapp = whatsappLink(settings.whatsappNumber)
 
   return (
-    <div className="home">
-      <div className="content">
-        <picture>
-          <source srcSet="https://raw.githubusercontent.com/payloadcms/payload/3.x/packages/ui/src/assets/payload-favicon.svg" />
-          <Image
-            alt="Payload Logo"
-            height={65}
-            src="https://raw.githubusercontent.com/payloadcms/payload/3.x/packages/ui/src/assets/payload-favicon.svg"
-            width={65}
-          />
-        </picture>
-        {!user && <h1>Welcome to your new project.</h1>}
-        {user && <h1>Welcome back, {user.email}</h1>}
-        <div className="links">
-          <a
-            className="admin"
-            href={payloadConfig.routes.admin}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Go to admin panel
-          </a>
-          <a
-            className="docs"
-            href="https://payloadcms.com/docs"
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Documentation
-          </a>
+    <>
+      {/* ---------- Hero ---------- */}
+      <section className="relative isolate border-b border-line py-16 sm:py-28">
+        {heroImage ? (
+          <>
+            <Image src={mediaUrl(heroImage)} alt="" fill priority sizes="100vw" className="-z-20 object-cover" />
+            <div className="absolute inset-0 -z-10 bg-black/45" />
+          </>
+        ) : (
+          <div className="absolute inset-0 -z-10 bg-[radial-gradient(1200px_400px_at_10%_0%,color-mix(in_srgb,var(--color-accent)_14%,transparent),transparent)]" />
+        )}
+        <div className={`container-page max-w-3xl ${heroImage ? 'text-white' : ''}`}>
+          {settings.tagline && <p className={`eyebrow ${heroImage ? 'text-white' : ''}`}>{settings.tagline}</p>}
+          <h1 className="mb-4 text-4xl sm:text-5xl">{settings.heroHeading}</h1>
+          {settings.heroText && (
+            <p className={`mb-6 max-w-xl text-lg ${heroImage ? 'text-white' : 'text-muted'}`}>{settings.heroText}</p>
+          )}
+          {categories[0] && (
+            <Link className="btn" href={`/shop/${categories[0].slug}`}>
+              Shop {categories[0].title}
+            </Link>
+          )}
         </div>
-      </div>
-      <div className="footer">
-        <p>Update this page by editing</p>
-        <a className="codeLink" href={fileURL}>
-          <code>app/(frontend)/page.tsx</code>
-        </a>
-      </div>
-    </div>
+      </section>
+
+      {/* ---------- Collections ---------- */}
+      {categories.length > 0 && (
+        <section className="container-page py-12 sm:py-16" aria-labelledby="collections-heading">
+          <h2 id="collections-heading" className="mb-6 text-2xl sm:text-3xl">
+            Shop by collection
+          </h2>
+          <div className="grid gap-4 sm:gap-6 md:grid-cols-3">
+            {categories.map((category) => {
+              const cover = asMedia(category.image)
+              return (
+                <Link
+                  key={category.id}
+                  href={`/shop/${category.slug}`}
+                  className="grid grid-cols-[120px_1fr] overflow-hidden rounded-[10px] bg-surface no-underline shadow-card md:grid-cols-1"
+                >
+                  <div className="relative min-h-[120px] md:aspect-[4/3]">
+                    {cover ? (
+                      <Image src={mediaUrl(cover, 'card')} alt="" fill sizes="(min-width: 768px) 33vw, 120px" className="object-cover" />
+                    ) : (
+                      <ImagePlaceholder label={category.title} />
+                    )}
+                  </div>
+                  <div className="px-5 py-4">
+                    <h3 className="mb-1 text-lg">{category.title}</h3>
+                    {category.tagline && <p className="mb-1.5 text-[0.95rem] text-muted">{category.tagline}</p>}
+                    <span className="text-[0.95rem] font-semibold text-accent">Browse →</span>
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ---------- Featured / new products ---------- */}
+      {products.length > 0 && (
+        <section className="container-page pb-16" aria-labelledby="featured-heading">
+          <h2 id="featured-heading" className="mb-6 text-2xl sm:text-3xl">
+            {isFallback ? 'New arrivals' : 'Featured'}
+          </h2>
+          <ProductGrid products={products} />
+        </section>
+      )}
+
+      {/* ---------- About strip ---------- */}
+      {settings.about && (
+        <section className="border-t border-line bg-surface py-14">
+          <div className="container-page max-w-3xl">
+            <h2 className="mb-4 text-2xl sm:text-3xl">About us</h2>
+            <RichText data={settings.about} className="mb-6" />
+            {whatsapp && (
+              <a className="btn btn-outline" href={whatsapp} target="_blank" rel="noopener noreferrer">
+                Message us on WhatsApp
+              </a>
+            )}
+          </div>
+        </section>
+      )}
+    </>
   )
 }
