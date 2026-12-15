@@ -1,164 +1,96 @@
-:root {
-  --font-mono: 'Roboto Mono', monospace;
+/*
+ * Storefront stylesheet (Tailwind CSS 4).
+ *
+ * Tailwind 4 is configured in CSS, not in a tailwind.config.js file:
+ *   - `@theme` defines design tokens. Each one becomes both a CSS variable and
+ *     utility classes, e.g. `--color-ink` → `text-ink`, `bg-ink`, `border-ink`.
+ *   - `@theme inline` is used for the accent colour, because its value comes
+ *     from Site settings at runtime (set as --brand-accent on <html> in
+ *     layout.tsx). `inline` makes utilities reference the variable directly.
+ *
+ * The admin panel at /admin has its own styles and never loads this file.
+ * Docs: https://tailwindcss.com/docs/theme
+ */
+@import 'tailwindcss';
+
+@theme {
+  /* Warm, neutral palette; the brand colour is the accent. */
+  --color-page: #fbf8f4; /* page background */
+  --color-surface: #ffffff; /* cards, header, footer */
+  --color-ink: #1f1a17; /* main text */
+  --color-muted: #6b625b; /* secondary text (WCAG AA on page bg) */
+  --color-line: #e7e0d8; /* hairlines and borders */
+  --color-placeholder: #efe8e0; /* empty image boxes */
+  --color-success: #067647;
+  --color-warning: #b54708;
+  --color-danger: #b42318;
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
+
+  --shadow-card: 0 1px 2px rgb(31 26 23 / 6%), 0 4px 16px rgb(31 26 23 / 6%);
 }
 
-* {
-  box-sizing: border-box;
+@theme inline {
+  --color-accent: var(--brand-accent, #8a4b3c);
 }
 
-html {
-  font-size: 18px;
-  line-height: 32px;
-
-  background: rgb(0, 0, 0);
-  -webkit-font-smoothing: antialiased;
-}
-
-html,
-body,
-#app {
-  height: 100%;
-}
-
-body {
-  font-family: system-ui;
-  font-size: 18px;
-  line-height: 32px;
-
-  margin: 0;
-  color: rgb(1000, 1000, 1000);
-
-  @media (max-width: 1024px) {
-    font-size: 15px;
-    line-height: 24px;
+@layer base {
+  html {
+    background: var(--color-page);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
   }
-}
-
-img {
-  max-width: 100%;
-  height: auto;
-  display: block;
-}
-
-h1 {
-  margin: 40px 0;
-  font-size: 64px;
-  line-height: 70px;
-  font-weight: bold;
-
-  @media (max-width: 1024px) {
-    margin: 24px 0;
-    font-size: 42px;
-    line-height: 42px;
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.2;
   }
-
-  @media (max-width: 768px) {
-    font-size: 38px;
-    line-height: 38px;
+  a:hover {
+    color: var(--color-accent);
   }
-
-  @media (max-width: 400px) {
-    font-size: 32px;
-    line-height: 32px;
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
   }
-}
-
-p {
-  margin: 24px 0;
-
-  @media (max-width: 1024px) {
-    margin: calc(var(--base) * 0.75) 0;
-  }
-}
-
-a {
-  color: currentColor;
-
-  &:focus {
-    opacity: 0.8;
-    outline: none;
-  }
-
-  &:active {
-    opacity: 0.7;
-    outline: none;
-  }
-}
-
-svg {
-  vertical-align: middle;
-}
-
-.home {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  height: 100vh;
-  padding: 45px;
-  max-width: 1024px;
-  margin: 0 auto;
-  overflow: hidden;
-
-  @media (max-width: 400px) {
-    padding: 24px;
-  }
-
-  .content {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    flex-grow: 1;
-
-    h1 {
-      text-align: center;
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
     }
   }
+}
 
-  .links {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-
-    a {
-      text-decoration: none;
-      padding: 0.25rem 0.5rem;
-      border-radius: 4px;
-    }
-
-    .admin {
-      color: rgb(0, 0, 0);
-      background: rgb(1000, 1000, 1000);
-      border: 1px solid rgb(0, 0, 0);
-    }
-
-    .docs {
-      color: rgb(1000, 1000, 1000);
-      background: rgb(0, 0, 0);
-      border: 1px solid rgb(1000, 1000, 1000);
-    }
+/* Reusable component classes (kept few on purpose; most styling is inline utilities). */
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-[1180px] px-4 sm:px-6;
   }
-
-  .footer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    @media (max-width: 1024px) {
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    p {
-      margin: 0;
-    }
-
-    .codeLink {
-      text-decoration: none;
-      padding: 0 0.5rem;
-      background: rgb(60, 60, 60);
-      border-radius: 4px;
-    }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-accent bg-accent px-6 py-3 font-semibold text-white transition hover:brightness-110 hover:text-white disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:brightness-100;
+  }
+  .btn-outline {
+    @apply bg-transparent text-accent hover:bg-accent/10 hover:text-accent;
+  }
+  .eyebrow {
+    @apply mb-2.5 text-xs font-semibold tracking-[0.12em] text-accent uppercase;
+  }
+  /* Rich text from the admin's editor (product descriptions, About). */
+  .rich-text p {
+    @apply mb-4 last:mb-0;
+  }
+  .rich-text ul {
+    @apply mb-4 list-disc pl-6;
+  }
+  .rich-text ol {
+    @apply mb-4 list-decimal pl-6;
+  }
+  .rich-text a {
+    @apply text-accent underline;
+  }
+  .rich-text h2,
+  .rich-text h3 {
+    @apply mt-6 mb-2;
   }
 }

@@ -1,0 +1,27 @@
+import type { Product } from '@/payload-types'
+import { isOnSale } from '@/lib/catalog'
+import { cn } from '@/lib/cn'
+import { formatPrice } from '@/lib/money'
+
+type Props = {
+  product: Pick<Product, 'priceInUSD' | 'compareAtPriceInUSD'>
+  size?: 'md' | 'lg'
+  className?: string
+}
+
+/** Price with the crossed-out original price when the product is on sale. */
+export function Price({ product, size = 'md', className }: Props) {
+  if (product.priceInUSD == null) return null
+
+  return (
+    <p className={cn('flex items-baseline gap-2.5 font-semibold', size === 'lg' && 'text-2xl', className)}>
+      <span>{formatPrice(product.priceInUSD)}</span>
+      {isOnSale(product) && (
+        <s className="font-normal text-muted">
+          <span className="sr-only">Was </span>
+          {formatPrice(product.compareAtPriceInUSD)}
+        </s>
+      )}
+    </p>
+  )
+}
