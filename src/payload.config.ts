@@ -1,34 +1,65 @@
+/**
+ * Payload configuration: the single source of truth for the back end.
+ *
+ * Payload reads this file to build the database schema, the admin panel at
+ * /admin, the REST API at /api and GraphQL at /api/graphql, and the
+ * TypeScript types in src/payload-types.ts (`npm run generate:types`).
+ *
+ * Docs: https://payloadcms.com/docs/configuration/overview
+ */
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
 import path from 'path'
 import { buildConfig } from 'payload'
-import { fileURLToPath } from 'url'
 import sharp from 'sharp'
+import { fileURLToPath } from 'url'
 
-import { Users } from './collections/Users'
+import { Categories } from './collections/Categories'
 import { Media } from './collections/Media'
+import { Users } from './collections/Users'
+import { SiteSettings } from './globals/SiteSettings'
+import { plugins } from './plugins'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
 
 export default buildConfig({
   admin: {
-    user: Users.slug,
-    importMap: {
-      baseDir: path.resolve(dirname),
-    },
+    user: Users.slug, // which collection can log in to the admin
+    importMap: { baseDir: path.resolve(dirname) },
+    meta: { titleSuffix: ' · Store admin' },
   },
-  collections: [Users, Media],
+
+  // Collections = database tables with admin screens and APIs.
+  // `products` is not listed here: the ecommerce plugin adds it (src/plugins.ts).
+  collections: [Categories, Media, Users],
+
+  // Globals = single documents (settings).
+  globals: [SiteSettings],
+
+  // Rich-text editor for descriptions and the About text.
   editor: lexicalEditor(),
+
+  // Signs login tokens. Must be a long random string, set in .env.
   secret: process.env.PAYLOAD_SECRET || '',
+
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
+
+  /**
+   * SQLite: a single file (DATABASE_URL, e.g. file:./online-store.db).
+   * In development Payload "pushes" schema changes automatically, so no
+   * migration files are needed while prototyping. Before going live we will
+   * generate migrations (`npm run payload migrate:create`) and may switch to
+   * Postgres with @payloadcms/db-postgres; models and queries stay the same.
+   */
   db: sqliteAdapter({
-    client: {
-      url: process.env.DATABASE_URL || '',
-    },
+    client: { url: process.env.DATABASE_URL || '' },
   }),
+
+  // Image processing for uploads (resizing, WebP, focal point crops).
   sharp,
-  plugins: [],
+
+  plugins,
 })
