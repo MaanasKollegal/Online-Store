@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load store_extras %}
+{% comment %}About page: text comes from Site settings -> About & contact.{% endcomment %}
+
+{% block title %}About | {{ site.store_name }}{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container narrow">
+    <h1>About {{ site.store_name }}</h1>
+  </div>
+</section>
+<section class="container narrow section-tight prose">
+  {{ site.about_text|paragraphs|default:"<p>More about us soon.</p>" }}
+
+  {% if site.contact_email or site.whatsapp_link %}
+    <h2>Get in touch</h2>
+    <ul>
+      {% if site.contact_email %}<li>Email: <a href="mailto:{{ site.contact_email }}">{{ site.contact_email }}</a></li>{% endif %}
+      {% if site.whatsapp_link %}<li>WhatsApp: <a href="{{ site.whatsapp_link }}" target="_blank" rel="noopener">message us</a></li>{% endif %}
+    </ul>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load store_extras %}
+{% comment %}
+  Home page. Context from HomeView:
+    categories             visible collections
+    featured_products      up to 8 featured products (or newest, if none featured)
+    featured_is_fallback   True when showing "newest" instead of "featured"
+{% endcomment %}
+
+{% block content %}
+<section class="hero {% if site.hero_image %}hero-with-image{% endif %}"
+  {% if site.hero_image %}style="--hero-image: url('{{ site.hero_image.url }}')"{% endif %}>
+  <div class="container hero-inner">
+    {% if site.tagline %}<p class="eyebrow">{{ site.tagline }}</p>{% endif %}
+    <h1>{{ site.hero_heading }}</h1>
+    {% if site.hero_text %}<p class="hero-text">{{ site.hero_text }}</p>{% endif %}
+    {% with first=categories|first %}
+      {% if first %}<a class="button" href="{{ first.get_absolute_url }}">Shop {{ first.name }}</a>{% endif %}
+    {% endwith %}
+  </div>
+</section>
+
+{% if categories %}
+<section class="section container" aria-labelledby="collections-heading">
+  <h2 id="collections-heading" class="section-heading">Shop by collection</h2>
+  <div class="category-grid">
+    {% for category in categories %}
+      <a class="category-card" href="{{ category.get_absolute_url }}">
+        <div class="category-card-media">
+          {% if category.image %}
+            <img src="{{ category.image.url }}" alt="" loading="lazy">
+          {% else %}
+            <div class="image-placeholder" aria-hidden="true">{{ category.name|slice:":1" }}</div>
+          {% endif %}
+        </div>
+        <div class="category-card-body">
+          <h3>{{ category.name }}</h3>
+          {% if category.tagline %}<p class="muted">{{ category.tagline }}</p>{% endif %}
+          <span class="text-link">Browse &rarr;</span>
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if featured_products %}
+<section class="section container" aria-labelledby="featured-heading">
+  <h2 id="featured-heading" class="section-heading">{% if featured_is_fallback %}New arrivals{% else %}Featured{% endif %}</h2>
+  <div class="product-grid">
+    {% for product in featured_products %}
+      {% include "catalog/partials/product_card.html" %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if site.about_text %}
+<section class="section about-strip">
+  <div class="container narrow">
+    <h2 class="section-heading">About us</h2>
+    {{ site.about_text|paragraphs }}
+    {% if site.whatsapp_link %}
+      <a class="button button-outline" href="{{ site.whatsapp_link }}" target="_blank" rel="noopener">Message us on WhatsApp</a>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

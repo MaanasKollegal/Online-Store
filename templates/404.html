@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% comment %}
+  Shown for unknown URLs and hidden/deleted products when DEBUG=False.
+  (With DEBUG=True, Django shows its own technical 404 page instead.)
+{% endcomment %}
+{% block title %}Page not found | {{ site.store_name }}{% endblock %}
+{% block content %}
+<section class="page-header">
+  <div class="container narrow">
+    <h1>We couldn't find that page</h1>
+    <p class="page-intro">The product may have sold out or moved. Try the menu above, or search.</p>
+    <a class="button" href="{% url 'catalog:home' %}">Back to the shop</a>
+  </div>
+</section>
+{% endblock %}

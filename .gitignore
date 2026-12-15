@@ -1,0 +1,27 @@
+# --- Python -------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Local secrets & machine-specific config -----------------------------------
+# Never commit real keys. .env.example (committed) documents what goes in .env.
+.env
+
+# --- Local data -----------------------------------------------------------------
+# The SQLite database and uploaded photos are *data*, not code. Each machine
+# (your laptop, the future live server) keeps its own copy.
+db.sqlite3
+db.sqlite3-journal
+media/
+
+# Output of `python manage.py collectstatic` (only used when deploying).
+staticfiles/
+
+# --- Editors / OS ---------------------------------------------------------------
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db

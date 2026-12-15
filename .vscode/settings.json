@@ -1,0 +1,23 @@
+{
+  // Use the project's virtual environment for running, linting and IntelliSense.
+  // On macOS/Linux VS Code resolves this path automatically too.
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestEnabled": false,
+
+  // Treat Django templates as "django-html" so they get syntax highlighting.
+  "files.associations": {
+    "**/templates/**/*.html": "django-html"
+  },
+  "emmet.includeLanguages": { "django-html": "html" },
+
+  // Hide generated folders from the file tree and search.
+  "files.exclude": {
+    "**/__pycache__": true
+  },
+  "search.exclude": {
+    "**/.venv": true,
+    "**/media": true,
+    "**/staticfiles": true
+  }
+}

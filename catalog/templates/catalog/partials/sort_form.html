@@ -1,0 +1,14 @@
+{% comment %}
+  "Sort by" dropdown. A plain GET form: works without JavaScript (button),
+  and store.js submits it automatically when the selection changes.
+{% endcomment %}
+<form class="sort-form" method="get" data-auto-submit>
+  {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+  <label for="sort-select">Sort by</label>
+  <select id="sort-select" name="sort">
+    {% for key, label in sort_options %}
+      <option value="{{ key }}" {% if key == current_sort %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <noscript><button class="button button-outline" type="submit">Apply</button></noscript>
+</form>

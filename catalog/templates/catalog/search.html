@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% comment %}
+  Search results. Context from SearchView:
+    query                       what was typed (already trimmed)
+    products / page_obj         matching visible products
+    sort_options, current_sort  for the sort dropdown
+{% endcomment %}
+
+{% block title %}{% if query %}"{{ query }}" | {% endif %}Search | {{ site.store_name }}{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <h1>{% if query %}Results for &ldquo;{{ query }}&rdquo;{% else %}Search{% endif %}</h1>
+  </div>
+</section>
+
+<section class="container section-tight">
+  {% if query %}
+    <div class="toolbar">
+      <p class="muted">{{ page_obj.paginator.count|default:0 }} result{{ page_obj.paginator.count|pluralize }}</p>
+      {% if products %}{% include "catalog/partials/sort_form.html" %}{% endif %}
+    </div>
+    {% if products %}
+      <div class="product-grid">
+        {% for product in products %}
+          {% include "catalog/partials/product_card.html" %}
+        {% endfor %}
+      </div>
+      {% include "catalog/partials/pagination.html" %}
+    {% else %}
+      <p class="empty-state">Nothing matched &ldquo;{{ query }}&rdquo;. Try a shorter word, or browse a collection from the menu.</p>
+    {% endif %}
+  {% else %}
+    <p class="empty-state">Type a product name, ingredient or material in the search box above.</p>
+  {% endif %}
+</section>
+{% endblock %}

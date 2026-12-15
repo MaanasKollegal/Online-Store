@@ -1,0 +1,15 @@
+{% comment %}
+  Previous / next links for paginated lists (ListView sets page_obj and
+  is_paginated). Keeps the current ?sort= and ?q= values in the links.
+{% endcomment %}
+{% if is_paginated %}
+<nav class="pagination" aria-label="Pages">
+  {% if page_obj.has_previous %}
+    <a class="button button-outline" href="?{% if query %}q={{ query|urlencode }}&amp;{% endif %}sort={{ current_sort }}&amp;page={{ page_obj.previous_page_number }}">&larr; Previous</a>
+  {% endif %}
+  <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}
+    <a class="button button-outline" href="?{% if query %}q={{ query|urlencode }}&amp;{% endif %}sort={{ current_sort }}&amp;page={{ page_obj.next_page_number }}">Next &rarr;</a>
+  {% endif %}
+</nav>
+{% endif %}

@@ -1,0 +1,12 @@
+/*
+ * Small tweaks to Django's admin styling, loaded by ProductAdmin.Media
+ * (catalog/admin.py). Keeps the editable price/stock boxes in the product list
+ * narrow so every column fits on a laptop screen.
+ */
+#result_list td.field-price input,
+#result_list td.field-stock input {
+  width: 5.5em;
+}
+#result_list td.field-name {
+  min-width: 170px;
+}
