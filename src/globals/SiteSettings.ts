@@ -38,13 +38,18 @@ export const SiteSettings: GlobalConfig = {
               name: 'tagline',
               type: 'text',
               defaultValue: 'Clothing, sauces and small jewelry, made with care',
-              admin: { description: 'A short line above the headline on the home page and in the footer.' },
+              admin: {
+                description: 'A short line above the headline on the home page and in the footer.',
+              },
             },
             {
               name: 'logo',
               type: 'upload',
               relationTo: 'media',
-              admin: { description: 'A PNG with a transparent background works best. If empty, the store name is shown as text.' },
+              admin: {
+                description:
+                  'A PNG with a transparent background works best. If empty, the store name is shown as text.',
+              },
             },
             {
               name: 'accentColor',
@@ -53,15 +58,24 @@ export const SiteSettings: GlobalConfig = {
               required: true,
               // Validated strictly because it is printed into a <style> tag.
               validate: (value: string | null | undefined) =>
-                /^#[0-9A-Fa-f]{6}$/.test(value ?? '') || 'Enter a colour as # followed by 6 hex digits, e.g. #8A4B3C.',
-              admin: { description: 'Main brand colour for buttons and links, as #RRGGBB. Pick one from your logo.' },
+                /^#[0-9A-Fa-f]{6}$/.test(value ?? '') ||
+                'Enter a colour as # followed by 6 hex digits, e.g. #8A4B3C.',
+              admin: {
+                description:
+                  'Main brand colour for buttons and links, as #RRGGBB. Pick one from your logo.',
+              },
             },
           ],
         },
         {
           label: 'Home page',
           fields: [
-            { name: 'heroHeading', type: 'text', required: true, defaultValue: 'Made with care, delivered to your door' },
+            {
+              name: 'heroHeading',
+              type: 'text',
+              required: true,
+              defaultValue: 'Made with care, delivered to your door',
+            },
             {
               name: 'heroText',
               type: 'textarea',
@@ -72,12 +86,18 @@ export const SiteSettings: GlobalConfig = {
               name: 'heroImage',
               type: 'upload',
               relationTo: 'media',
-              admin: { description: 'Optional wide photo behind the headline (landscape, at least 1600px wide).' },
+              admin: {
+                description:
+                  'Optional wide photo behind the headline (landscape, at least 1600px wide).',
+              },
             },
             {
               name: 'announcement',
               type: 'text',
-              admin: { description: 'Optional banner across the top of every page, e.g. "Free local drop-off this weekend". Leave empty to hide it.' },
+              admin: {
+                description:
+                  'Optional banner across the top of every page, e.g. "Free local drop-off this weekend". Leave empty to hide it.',
+              },
             },
           ],
         },
@@ -94,9 +114,12 @@ export const SiteSettings: GlobalConfig = {
               name: 'whatsappNumber',
               type: 'text',
               validate: (value: string | null | undefined) =>
-                !value || /^[1-9]\d{6,14}$/.test(value) || 'Digits only, starting with the country code, e.g. 14155550123.',
+                !value ||
+                /^[1-9]\d{6,14}$/.test(value) ||
+                'Digits only, starting with the country code, e.g. 14155550123.',
               admin: {
-                description: 'International format, digits only (e.g. 14155550123). Adds "Ask on WhatsApp" links. Leave empty to hide them.',
+                description:
+                  'International format, digits only (e.g. 14155550123). Adds "Ask on WhatsApp" links. Leave empty to hide them.',
               },
             },
             { name: 'instagramUrl', label: 'Instagram URL', type: 'text' },

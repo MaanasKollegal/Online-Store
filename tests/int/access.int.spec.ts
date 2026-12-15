@@ -35,7 +35,10 @@ describe('users', () => {
   })
 
   it('gives later accounts the customer role only', async () => {
-    customer = await payload.create({ collection: 'users', data: withoutRoles('shopper@example.com') })
+    customer = await payload.create({
+      collection: 'users',
+      data: withoutRoles('shopper@example.com'),
+    })
     expect(customer.roles).toEqual(['customer'])
   })
 
@@ -52,7 +55,11 @@ describe('users', () => {
   })
 
   it('lets a customer read only their own account', async () => {
-    const { docs } = await payload.find({ collection: 'users', overrideAccess: false, user: customer })
+    const { docs } = await payload.find({
+      collection: 'users',
+      overrideAccess: false,
+      user: customer,
+    })
     expect(docs.map((u) => u.id)).toEqual([customer.id])
   })
 
@@ -69,15 +76,30 @@ describe('catalog', () => {
     await payload.delete({ collection: 'products', where: { id: { exists: true } }, trash: true })
     await payload.delete({ collection: 'categories', where: { id: { exists: true } } })
 
-    const category = await payload.create({ collection: 'categories', data: { title: 'Access test', slug: 'access-test' } })
+    const category = await payload.create({
+      collection: 'categories',
+      data: { title: 'Access test', slug: 'access-test' },
+    })
     categoryId = category.id
     await payload.create({
       collection: 'products',
-      data: { title: 'Published item', slug: 'published-item', category: categoryId, _status: 'published', priceInUSD: 100 },
+      data: {
+        title: 'Published item',
+        slug: 'published-item',
+        category: categoryId,
+        _status: 'published',
+        priceInUSD: 100,
+      },
     })
     await payload.create({
       collection: 'products',
-      data: { title: 'Draft item', slug: 'draft-item', category: categoryId, _status: 'draft', priceInUSD: 100 },
+      data: {
+        title: 'Draft item',
+        slug: 'draft-item',
+        category: categoryId,
+        _status: 'draft',
+        priceInUSD: 100,
+      },
     })
   })
 
@@ -87,20 +109,41 @@ describe('catalog', () => {
   })
 
   it('shows admins drafts as well', async () => {
-    const { docs } = await payload.find({ collection: 'products', overrideAccess: false, user: admin, depth: 0 })
+    const { docs } = await payload.find({
+      collection: 'products',
+      overrideAccess: false,
+      user: admin,
+      depth: 0,
+    })
     expect(docs.map((p) => p.slug).sort()).toEqual(['draft-item', 'published-item'])
   })
 
   it('lets only admins create products', async () => {
-    const data = { title: 'Sneaky', slug: 'sneaky', category: categoryId, _status: 'published' as const }
-    await expect(payload.create({ collection: 'products', data, overrideAccess: false, user: customer })).rejects.toThrow()
-    await expect(payload.create({ collection: 'products', data, overrideAccess: false })).rejects.toThrow()
+    const data = {
+      title: 'Sneaky',
+      slug: 'sneaky',
+      category: categoryId,
+      _status: 'published' as const,
+    }
+    await expect(
+      payload.create({ collection: 'products', data, overrideAccess: false, user: customer }),
+    ).rejects.toThrow()
+    await expect(
+      payload.create({ collection: 'products', data, overrideAccess: false }),
+    ).rejects.toThrow()
   })
 
   it('lets only admins edit site settings', async () => {
     const data = { storeName: 'Hacked' }
-    await expect(payload.updateGlobal({ slug: 'site-settings', data, overrideAccess: false, user: customer })).rejects.toThrow()
-    const updated = await payload.updateGlobal({ slug: 'site-settings', data: { storeName: 'Test store' }, overrideAccess: false, user: admin })
+    await expect(
+      payload.updateGlobal({ slug: 'site-settings', data, overrideAccess: false, user: customer }),
+    ).rejects.toThrow()
+    const updated = await payload.updateGlobal({
+      slug: 'site-settings',
+      data: { storeName: 'Test store' },
+      overrideAccess: false,
+      user: admin,
+    })
     expect(updated.storeName).toBe('Test store')
   })
 

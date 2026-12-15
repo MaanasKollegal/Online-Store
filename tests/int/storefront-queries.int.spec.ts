@@ -23,20 +23,46 @@ beforeAll(async () => {
   await payload.delete({ collection: 'products', where: { id: { exists: true } }, trash: true })
   await payload.delete({ collection: 'categories', where: { id: { exists: true } } })
 
-  const shown = await payload.create({ collection: 'categories', data: { title: 'Sauces', slug: 'sauces', sortOrder: 2 } })
-  const second = await payload.create({ collection: 'categories', data: { title: 'Clothing', slug: 'clothing', sortOrder: 1 } })
-  const hidden = await payload.create({ collection: 'categories', data: { title: 'Winter', slug: 'winter', visible: false } })
+  const shown = await payload.create({
+    collection: 'categories',
+    data: { title: 'Sauces', slug: 'sauces', sortOrder: 2 },
+  })
+  const second = await payload.create({
+    collection: 'categories',
+    data: { title: 'Clothing', slug: 'clothing', sortOrder: 1 },
+  })
+  const hidden = await payload.create({
+    collection: 'categories',
+    data: { title: 'Winter', slug: 'winter', visible: false },
+  })
 
-  const product = async (slug: string, title: string, category: number, extra: Record<string, unknown> = {}) => {
+  const product = async (
+    slug: string,
+    title: string,
+    category: number,
+    extra: Record<string, unknown> = {},
+  ) => {
     const doc = await payload.create({
       collection: 'products',
-      data: { title, slug, category, _status: 'published', priceInUSDEnabled: true, priceInUSD: 1000, inventory: 5, ...extra },
+      data: {
+        title,
+        slug,
+        category,
+        _status: 'published',
+        priceInUSDEnabled: true,
+        priceInUSD: 1000,
+        inventory: 5,
+        ...extra,
+      },
     })
     ids[slug] = doc.id
   }
 
   await product('chili-crisp', 'Garlic Chili Crisp', shown.id, { priceInUSD: 1400 })
-  await product('salsa', 'Smoky Salsa', shown.id, { priceInUSD: 900, shortDescription: 'Roasted chipotle' })
+  await product('salsa', 'Smoky Salsa', shown.id, {
+    priceInUSD: 900,
+    shortDescription: 'Roasted chipotle',
+  })
   await product('hot-sauce', 'Mango Hot Sauce', shown.id, { priceInUSD: 1100 })
   await product('scarf', 'Silk Scarf', second.id)
   await product('draft-sauce', 'Draft Chili Oil', shown.id, { _status: 'draft' })

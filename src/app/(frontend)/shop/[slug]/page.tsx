@@ -59,13 +59,18 @@ export default async function CollectionPage({ params, searchParams }: Props) {
       {result.docs.length > 0 ? (
         <>
           <ProductGrid products={result.docs} />
-          <Pagination page={result.page ?? 1} totalPages={result.totalPages} params={{ sort: query.sort }} />
+          <Pagination
+            page={result.page ?? 1}
+            totalPages={result.totalPages}
+            params={{ sort: query.sort }}
+          />
         </>
       ) : (
         <p className="rounded-[10px] bg-surface p-8 text-center text-muted">
           {page > 1 ? (
             <>
-              There’s nothing on this page. <Link href={`/shop/${category.slug}`}>Back to page 1</Link>
+              There’s nothing on this page.{' '}
+              <Link href={`/shop/${category.slug}`}>Back to page 1</Link>
             </>
           ) : (
             'New products are coming soon. Check back shortly!'

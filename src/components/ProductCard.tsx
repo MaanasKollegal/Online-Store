@@ -51,7 +51,9 @@ export function ProductCard({ product }: { product: Product }) {
 
 function Badge({ children, className }: { children: ReactNode; className: string }) {
   return (
-    <span className={`absolute top-3 left-3 rounded-full px-2.5 py-0.5 text-xs font-semibold tracking-wide text-white uppercase ${className}`}>
+    <span
+      className={`absolute top-3 left-3 rounded-full px-2.5 py-0.5 text-xs font-semibold tracking-wide text-white uppercase ${className}`}
+    >
       {children}
     </span>
   )

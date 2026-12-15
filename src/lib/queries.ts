@@ -100,7 +100,9 @@ export const getProducts = async ({
  * Products for the home page: up to `limit` featured products, or the newest
  * ones if nothing is featured yet (so the home page never looks empty).
  */
-export const getHomeProducts = async (limit = 8): Promise<{ products: Product[]; isFallback: boolean }> => {
+export const getHomeProducts = async (
+  limit = 8,
+): Promise<{ products: Product[]; isFallback: boolean }> => {
   const payload = await getPayloadClient()
   const featured = await payload.find({
     collection: 'products',
@@ -132,7 +134,10 @@ export const getRelatedProducts = async (product: Product, limit = 4): Promise<P
   const payload = await getPayloadClient()
   const { docs } = await payload.find({
     collection: 'products',
-    where: visibleProductsWhere({ category: { equals: categoryId } }, { id: { not_equals: product.id } }),
+    where: visibleProductsWhere(
+      { category: { equals: categoryId } },
+      { id: { not_equals: product.id } },
+    ),
     sort: '-createdAt',
     limit,
     depth: 1,

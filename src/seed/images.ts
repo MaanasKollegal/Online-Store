@@ -8,7 +8,8 @@
  */
 import sharp from 'sharp'
 
-export type Motif = 'dress' | 'top' | 'pants' | 'scarf' | 'bottle' | 'jar' | 'hoops' | 'studs' | 'anklet' | 'drops'
+export type Motif =
+  'dress' | 'top' | 'pants' | 'scarf' | 'bottle' | 'jar' | 'hoops' | 'studs' | 'anklet' | 'drops'
 
 /** One SVG drawing per kind of product, centred in a 400×500 box (scaled up below). */
 const motifs: Record<Motif, (ink: string) => string> = {
@@ -46,7 +47,12 @@ const motifs: Record<Motif, (ink: string) => string> = {
  * A 1200×1500 (4:5, matching the product card) PNG: soft background, motif in
  * the middle. `variant` shifts the background so a second photo looks different.
  */
-export async function placeholderPhoto(motif: Motif, background: string, ink: string, variant = 0): Promise<Buffer> {
+export async function placeholderPhoto(
+  motif: Motif,
+  background: string,
+  ink: string,
+  variant = 0,
+): Promise<Buffer> {
   const angle = variant % 2 === 0 ? '0 0 1 1' : '1 0 0 1'
   const [x1, y1, x2, y2] = angle.split(' ')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500">

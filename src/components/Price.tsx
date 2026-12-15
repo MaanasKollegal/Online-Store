@@ -14,7 +14,13 @@ export function Price({ product, size = 'md', className }: Props) {
   if (product.priceInUSD == null) return null
 
   return (
-    <p className={cn('flex items-baseline gap-2.5 font-semibold', size === 'lg' && 'text-2xl', className)}>
+    <p
+      className={cn(
+        'flex items-baseline gap-2.5 font-semibold',
+        size === 'lg' && 'text-2xl',
+        className,
+      )}
+    >
       <span>{formatPrice(product.priceInUSD)}</span>
       {isOnSale(product) && (
         <s className="font-normal text-muted">

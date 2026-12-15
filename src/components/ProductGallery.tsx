@@ -51,7 +51,13 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
                 index === selected ? 'border-accent' : 'border-transparent',
               )}
             >
-              <Image src={mediaUrl(image, 'thumbnail')} alt="" fill sizes="72px" className="object-cover" />
+              <Image
+                src={mediaUrl(image, 'thumbnail')}
+                alt=""
+                fill
+                sizes="72px"
+                className="object-cover"
+              />
             </button>
           ))}
         </div>

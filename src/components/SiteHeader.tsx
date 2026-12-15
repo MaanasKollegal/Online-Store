@@ -18,7 +18,9 @@ export function SiteHeader({ settings, categories }: Props) {
   return (
     <>
       {settings.announcement && (
-        <div className="bg-accent px-4 py-2 text-center text-sm text-white">{settings.announcement}</div>
+        <div className="bg-accent px-4 py-2 text-center text-sm text-white">
+          {settings.announcement}
+        </div>
       )}
       <header className="border-b border-line bg-surface">
         <div className="container-page flex flex-wrap items-center justify-between gap-4 py-4">
@@ -57,7 +59,10 @@ export function SiteHeader({ settings, categories }: Props) {
             />
             <button type="submit" aria-label="Search" className="px-3.5 py-2 text-muted">
               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-                <path fill="currentColor" d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2Zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z" />
+                <path
+                  fill="currentColor"
+                  d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2Zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"
+                />
               </svg>
             </button>
           </form>

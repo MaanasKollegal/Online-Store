@@ -24,7 +24,9 @@ export const DEFAULT_SORT: SortKey = 'newest'
  */
 export const parseSort = (value: unknown): SortKey =>
   // Object.hasOwn (not `in`) so inherited names like "toString" are rejected.
-  typeof value === 'string' && Object.hasOwn(SORT_OPTIONS, value) ? (value as SortKey) : DEFAULT_SORT
+  typeof value === 'string' && Object.hasOwn(SORT_OPTIONS, value)
+    ? (value as SortKey)
+    : DEFAULT_SORT
 
 /** Parse ?page= into a positive integer (defaults to 1). */
 export const parsePage = (value: unknown): number => {

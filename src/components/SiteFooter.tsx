@@ -5,7 +5,13 @@ import type { Category, SiteSetting } from '@/payload-types'
 import { whatsappLink } from '@/lib/whatsapp'
 
 /** Footer: store name, collection links and contact details from Site settings. */
-export function SiteFooter({ settings, categories }: { settings: SiteSetting; categories: Category[] }) {
+export function SiteFooter({
+  settings,
+  categories,
+}: {
+  settings: SiteSetting
+  categories: Category[]
+}) {
   const whatsapp = whatsappLink(settings.whatsappNumber)
 
   return (

@@ -13,7 +13,9 @@ test.describe('Storefront', () => {
   test('home page shows the header, navigation and footer', async ({ page }) => {
     await page.goto(BASE)
     await expect(page.locator('h1').first()).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'About' })).toBeVisible()
+    await expect(
+      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'About' }),
+    ).toBeVisible()
     await expect(page.getByRole('contentinfo')).toContainText('Prices in USD')
   })
 

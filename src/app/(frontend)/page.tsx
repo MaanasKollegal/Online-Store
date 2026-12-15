@@ -24,17 +24,28 @@ export default async function HomePage() {
       <section className="relative isolate border-b border-line py-16 sm:py-28">
         {heroImage ? (
           <>
-            <Image src={mediaUrl(heroImage)} alt="" fill priority sizes="100vw" className="-z-20 object-cover" />
+            <Image
+              src={mediaUrl(heroImage)}
+              alt=""
+              fill
+              priority
+              sizes="100vw"
+              className="-z-20 object-cover"
+            />
             <div className="absolute inset-0 -z-10 bg-black/45" />
           </>
         ) : (
           <div className="absolute inset-0 -z-10 bg-[radial-gradient(1200px_400px_at_10%_0%,color-mix(in_srgb,var(--color-accent)_14%,transparent),transparent)]" />
         )}
         <div className={`container-page max-w-3xl ${heroImage ? 'text-white' : ''}`}>
-          {settings.tagline && <p className={`eyebrow ${heroImage ? 'text-white' : ''}`}>{settings.tagline}</p>}
+          {settings.tagline && (
+            <p className={`eyebrow ${heroImage ? 'text-white' : ''}`}>{settings.tagline}</p>
+          )}
           <h1 className="mb-4 text-4xl sm:text-5xl">{settings.heroHeading}</h1>
           {settings.heroText && (
-            <p className={`mb-6 max-w-xl text-lg ${heroImage ? 'text-white' : 'text-muted'}`}>{settings.heroText}</p>
+            <p className={`mb-6 max-w-xl text-lg ${heroImage ? 'text-white' : 'text-muted'}`}>
+              {settings.heroText}
+            </p>
           )}
           {categories[0] && (
             <Link className="btn" href={`/shop/${categories[0].slug}`}>
@@ -61,14 +72,22 @@ export default async function HomePage() {
                 >
                   <div className="relative min-h-[120px] md:aspect-[4/3]">
                     {cover ? (
-                      <Image src={mediaUrl(cover, 'card')} alt="" fill sizes="(min-width: 768px) 33vw, 120px" className="object-cover" />
+                      <Image
+                        src={mediaUrl(cover, 'card')}
+                        alt=""
+                        fill
+                        sizes="(min-width: 768px) 33vw, 120px"
+                        className="object-cover"
+                      />
                     ) : (
                       <ImagePlaceholder label={category.title} />
                     )}
                   </div>
                   <div className="px-5 py-4">
                     <h3 className="mb-1 text-lg">{category.title}</h3>
-                    {category.tagline && <p className="mb-1.5 text-[0.95rem] text-muted">{category.tagline}</p>}
+                    {category.tagline && (
+                      <p className="mb-1.5 text-[0.95rem] text-muted">{category.tagline}</p>
+                    )}
                     <span className="text-[0.95rem] font-semibold text-accent">Browse →</span>
                   </div>
                 </Link>
@@ -95,7 +114,12 @@ export default async function HomePage() {
             <h2 className="mb-4 text-2xl sm:text-3xl">About us</h2>
             <RichText data={settings.about} className="mb-6" />
             {whatsapp && (
-              <a className="btn btn-outline" href={whatsapp} target="_blank" rel="noopener noreferrer">
+              <a
+                className="btn btn-outline"
+                href={whatsapp}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Message us on WhatsApp
               </a>
             )}

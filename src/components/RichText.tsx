@@ -10,5 +10,7 @@ import { cn } from '@/lib/cn'
  */
 export function RichText({ data, className }: { data: unknown; className?: string }) {
   if (!data) return null
-  return <PayloadRichText data={data as SerializedEditorState} className={cn('rich-text', className)} />
+  return (
+    <PayloadRichText data={data as SerializedEditorState} className={cn('rich-text', className)} />
+  )
 }

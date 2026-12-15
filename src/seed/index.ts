@@ -54,7 +54,9 @@ async function ensureAdmin(payload: Payload) {
   const email = process.env.SEED_ADMIN_EMAIL
   const password = process.env.SEED_ADMIN_PASSWORD
   if (!email || !password) {
-    payload.logger.info('No SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD set: create your admin account at /admin.')
+    payload.logger.info(
+      'No SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD set: create your admin account at /admin.',
+    )
     return
   }
   const existing = await payload.count({ collection: 'users', where: { email: { equals: email } } })
@@ -62,7 +64,10 @@ async function ensureAdmin(payload: Payload) {
     payload.logger.info(`Admin ${email} already exists, leaving it unchanged.`)
     return
   }
-  await payload.create({ collection: 'users', data: { email, password, name: 'Store admin', roles: ['admin'] } })
+  await payload.create({
+    collection: 'users',
+    data: { email, password, name: 'Store admin', roles: ['admin'] },
+  })
   payload.logger.info(`Created admin login ${email}.`)
 }
 
@@ -117,12 +122,19 @@ async function seed() {
   for (const product of products) {
     const gallery = []
     for (const [index, photo] of product.photos.entries()) {
-      const media = await uploadPhoto(payload, photo, `${product.title}, photo ${index + 1}`, `${slugify(product.title)}-${index + 1}`, index)
+      const media = await uploadPhoto(
+        payload,
+        photo,
+        `${product.title}, photo ${index + 1}`,
+        `${slugify(product.title)}-${index + 1}`,
+        index,
+      )
       gallery.push({ image: media.id })
     }
 
     const categoryId = categoryIds.get(product.category)
-    if (!categoryId) throw new Error(`Unknown collection "${product.category}" for ${product.title}`)
+    if (!categoryId)
+      throw new Error(`Unknown collection "${product.category}" for ${product.title}`)
 
     await payload.create({
       collection: 'products',

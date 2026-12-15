@@ -38,7 +38,8 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
       useAsTitle: 'title',
       defaultColumns: ['title', 'category', 'priceInUSD', 'inventory', 'featured', '_status'],
       group: 'Catalog',
-      description: 'Everything for sale. Save as draft while you work; click Publish to show it in the store.',
+      description:
+        'Everything for sale. Save as draft while you work; click Publish to show it in the store.',
     },
     // Fields returned when a product is referenced from another document
     // (e.g. a cart item in Phase 2), so those queries stay small.
@@ -62,7 +63,9 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
                 name: 'shortDescription',
                 type: 'textarea',
                 maxLength: 200,
-                admin: { description: 'One or two lines shown under the name on the product page.' },
+                admin: {
+                  description: 'One or two lines shown under the name on the product page.',
+                },
               },
               {
                 name: 'description',
@@ -97,12 +100,19 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
                   name: 'compareAtPriceInUSD',
                   label: 'Original price (USD)',
                   admin: {
-                    description: 'Optional. Fill in to show this item as on sale: the original price is shown crossed out.',
+                    description:
+                      'Optional. Fill in to show this item as on sale: the original price is shown crossed out.',
                   },
-                  validate: (value: number | null | undefined, { siblingData }: { siblingData: Record<string, unknown> }) => {
+                  validate: (
+                    value: number | null | undefined,
+                    { siblingData }: { siblingData: Record<string, unknown> },
+                  ) => {
                     const price = siblingData?.priceInUSD
                     if (value == null || typeof price !== 'number') return true
-                    return value > price || 'The original price must be higher than the price, or left empty.'
+                    return (
+                      value > price ||
+                      'The original price must be higher than the price, or left empty.'
+                    )
                   },
                 } as never,
               }),

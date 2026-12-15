@@ -77,7 +77,9 @@ describe('whatsappLink', () => {
 
   it('builds a wa.me link with an encoded message', () => {
     expect(whatsappLink('14155550123')).toBe('https://wa.me/14155550123')
-    expect(whatsappLink('14155550123', 'Hi & hello?')).toBe('https://wa.me/14155550123?text=Hi%20%26%20hello%3F')
+    expect(whatsappLink('14155550123', 'Hi & hello?')).toBe(
+      'https://wa.me/14155550123?text=Hi%20%26%20hello%3F',
+    )
   })
 })
 

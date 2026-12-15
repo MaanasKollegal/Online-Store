@@ -28,7 +28,12 @@ const text = (value: string, bold = false): TextNode => ({
   version: 1,
 })
 
-const element = { format: '', indent: 0, version: 1, direction: 'ltr' } as const satisfies ElementBase
+const element = {
+  format: '',
+  indent: 0,
+  version: 1,
+  direction: 'ltr',
+} as const satisfies ElementBase
 
 export const paragraph = (value: string) => ({
   ...element,

@@ -48,13 +48,16 @@ export default async function SearchPage({ searchParams }: Props) {
         </button>
       </form>
 
-      {!result && <p className="text-muted">Type a product name, a material or a collection to search.</p>}
+      {!result && (
+        <p className="text-muted">Type a product name, a material or a collection to search.</p>
+      )}
 
       {result && (
         <>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted" aria-live="polite">
-              {result.totalDocs} {result.totalDocs === 1 ? 'result' : 'results'} for <strong>“{q}”</strong>
+              {result.totalDocs} {result.totalDocs === 1 ? 'result' : 'results'} for{' '}
+              <strong>“{q}”</strong>
             </p>
             {result.totalDocs > 1 && <SortSelect current={sort} query={q} />}
           </div>
@@ -62,7 +65,11 @@ export default async function SearchPage({ searchParams }: Props) {
           {result.docs.length > 0 ? (
             <>
               <ProductGrid products={result.docs} />
-              <Pagination page={result.page ?? 1} totalPages={result.totalPages} params={{ q, sort: params.sort }} />
+              <Pagination
+                page={result.page ?? 1}
+                totalPages={result.totalPages}
+                params={{ q, sort: params.sort }}
+              />
             </>
           ) : (
             <p className="rounded-[10px] bg-surface p-8 text-center text-muted">

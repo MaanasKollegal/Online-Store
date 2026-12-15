@@ -37,7 +37,8 @@ export const Media: CollectionConfig = {
       type: 'text',
       required: true,
       admin: {
-        description: 'Describe the photo in a few words, e.g. "Red linen dress, front view". Helps blind shoppers and search engines.',
+        description:
+          'Describe the photo in a few words, e.g. "Red linen dress, front view". Helps blind shoppers and search engines.',
       },
     },
   ],
@@ -52,11 +53,28 @@ export const Media: CollectionConfig = {
     },
     imageSizes: [
       // Used for thumbnails in the admin and the product gallery strip.
-      { name: 'thumbnail', width: 300, height: 300, position: 'centre', formatOptions: { format: 'webp', options: { quality: 80 } } },
+      {
+        name: 'thumbnail',
+        width: 300,
+        height: 300,
+        position: 'centre',
+        formatOptions: { format: 'webp', options: { quality: 80 } },
+      },
       // Product cards in grids (4:5 portrait).
-      { name: 'card', width: 640, height: 800, position: 'centre', formatOptions: { format: 'webp', options: { quality: 80 } } },
+      {
+        name: 'card',
+        width: 640,
+        height: 800,
+        position: 'centre',
+        formatOptions: { format: 'webp', options: { quality: 80 } },
+      },
       // Main photo on the product page.
-      { name: 'large', width: 1280, withoutEnlargement: true, formatOptions: { format: 'webp', options: { quality: 82 } } },
+      {
+        name: 'large',
+        width: 1280,
+        withoutEnlargement: true,
+        formatOptions: { format: 'webp', options: { quality: 82 } },
+      },
     ],
     adminThumbnail: 'thumbnail',
   },

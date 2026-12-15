@@ -26,7 +26,10 @@ export default async function AboutPage() {
       )}
 
       {hasContact && (
-        <section className="mt-10 rounded-[10px] bg-surface p-6 shadow-card" aria-labelledby="contact-heading">
+        <section
+          className="mt-10 rounded-[10px] bg-surface p-6 shadow-card"
+          aria-labelledby="contact-heading"
+        >
           <h2 id="contact-heading" className="mb-3 text-xl">
             Get in touch
           </h2>

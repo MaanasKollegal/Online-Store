@@ -46,11 +46,19 @@ export default async function ProductPage({ params }: Props) {
   // depth: 1 populated these relationships; the type guards narrow away the
   // "just an ID" case for TypeScript.
   const category = typeof product.category === 'object' ? (product.category as Category) : null
-  const images = (product.gallery ?? []).map((item) => asMedia(item.image)).filter((m): m is Media => m !== null)
+  const images = (product.gallery ?? [])
+    .map((item) => asMedia(item.image))
+    .filter((m): m is Media => m !== null)
   const soldOut = stockStatus(product) === 'out'
 
-  const productUrl = new URL(`/products/${product.slug}`, process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000')
-  const whatsapp = whatsappLink(settings.whatsappNumber, `Hi! I'm interested in "${product.title}": ${productUrl}`)
+  const productUrl = new URL(
+    `/products/${product.slug}`,
+    process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
+  )
+  const whatsapp = whatsappLink(
+    settings.whatsappNumber,
+    `Hi! I'm interested in "${product.title}": ${productUrl}`,
+  )
 
   return (
     <div className="container-page py-8 sm:py-12">
@@ -59,7 +67,8 @@ export default async function ProductPage({ params }: Props) {
         {category && (
           <>
             {' '}
-            <span aria-hidden="true">/</span> <Link href={`/shop/${category.slug}`}>{category.title}</Link>
+            <span aria-hidden="true">/</span>{' '}
+            <Link href={`/shop/${category.slug}`}>{category.title}</Link>
           </>
         )}{' '}
         <span aria-hidden="true">/</span> <span>{product.title}</span>
@@ -74,7 +83,9 @@ export default async function ProductPage({ params }: Props) {
           <Price product={product} size="lg" className="mb-2" />
           <StockStatus product={product} />
 
-          {product.shortDescription && <p className="mt-5 text-lg text-muted">{product.shortDescription}</p>}
+          {product.shortDescription && (
+            <p className="mt-5 text-lg text-muted">{product.shortDescription}</p>
+          )}
 
           <div className="mt-6 flex flex-wrap gap-3">
             {/*
@@ -82,11 +93,21 @@ export default async function ProductPage({ params }: Props) {
               Component using the ecommerce plugin's cart hooks). It is shown,
               disabled, so the page layout is final.
             */}
-            <button type="button" className="btn" disabled title="The cart arrives in the next phase">
+            <button
+              type="button"
+              className="btn"
+              disabled
+              title="The cart arrives in the next phase"
+            >
               {soldOut ? 'Sold out' : 'Add to cart (coming soon)'}
             </button>
             {whatsapp && (
-              <a className="btn btn-outline" href={whatsapp} target="_blank" rel="noopener noreferrer">
+              <a
+                className="btn btn-outline"
+                href={whatsapp}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Ask on WhatsApp
               </a>
             )}

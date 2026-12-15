@@ -53,7 +53,9 @@ export const Categories: CollectionConfig = {
       label: 'Cover photo',
       type: 'upload',
       relationTo: 'media',
-      admin: { description: 'Shown on the collection card on the home page. Landscape (4:3) works best.' },
+      admin: {
+        description: 'Shown on the collection card on the home page. Landscape (4:3) works best.',
+      },
     },
     {
       name: 'sortOrder',

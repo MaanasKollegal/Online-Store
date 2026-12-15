@@ -41,7 +41,10 @@ export default async function StorefrontLayout({ children }: { children: ReactNo
   return (
     <html lang="en" style={brandStyle}>
       <body className="flex min-h-screen flex-col font-sans leading-relaxed antialiased">
-        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-surface focus:p-2">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-surface focus:p-2"
+        >
           Skip to content
         </a>
         <SiteHeader settings={settings} categories={categories} />
