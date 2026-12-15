@@ -1,14 +1,15 @@
 import { getPayload } from 'payload'
 import config from '../../src/payload.config.js'
 
+/** A throwaway admin used only by the e2e tests (created and deleted by them). */
 export const testUser = {
-  email: 'dev@payloadcms.com',
-  password: 'test',
+  email: 'e2e-admin@example.com',
+  password: 'e2e-test-password',
   roles: ['admin'] as ('admin' | 'customer')[],
 }
 
 /**
- * Seeds a test user for e2e admin tests.
+ * Creates the e2e admin login (replacing any left over from an interrupted run).
  */
 export async function seedTestUser(): Promise<void> {
   const payload = await getPayload({ config })
@@ -30,9 +31,7 @@ export async function seedTestUser(): Promise<void> {
   })
 }
 
-/**
- * Cleans up test user after tests
- */
+/** Deletes the e2e admin login after the tests. */
 export async function cleanupTestUser(): Promise<void> {
   const payload = await getPayload({ config })
 
