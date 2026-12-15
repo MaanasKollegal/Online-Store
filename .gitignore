@@ -40,7 +40,14 @@ next-env.d.ts
 
 .env
 
+# Uploaded product photos (Payload stores uploads here; back them up, don't commit them)
 /media
+
+# Local SQLite database files (the store's data; never commit customer data)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Playwright
 node_modules/
