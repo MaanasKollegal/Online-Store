@@ -28,6 +28,9 @@ export default buildConfig({
     user: Users.slug, // which collection can log in to the admin
     importMap: { baseDir: path.resolve(dirname) },
     meta: { titleSuffix: ' · Store admin' },
+    // Payload's default avatar loads from gravatar.com, which sends a hash of
+    // the admin's email to a third party. A plain built-in icon is used instead.
+    avatar: 'default',
   },
 
   // Collections = database tables with admin screens and APIs.
