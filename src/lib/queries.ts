@@ -207,7 +207,7 @@ export const getOrderByToken = cache(async (token: string): Promise<Order | null
   const { docs } = await payload.find({
     collection: 'orders',
     where: { accessToken: { equals: token } },
-    depth: 1, // populate product photos for the item list
+    depth: 2, // order → product → photo, for the item thumbnails
     limit: 1,
     pagination: false,
   })
