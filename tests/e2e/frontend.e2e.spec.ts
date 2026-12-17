@@ -7,7 +7,7 @@
  */
 import { expect, test } from '@playwright/test'
 
-const BASE = 'http://localhost:3000'
+import { BASE } from '../helpers/baseURL'
 
 test.describe('Storefront', () => {
   test('home page shows the header, navigation and footer', async ({ page }) => {

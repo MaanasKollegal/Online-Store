@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test'
  */
 import 'dotenv/config'
 
+import { BASE, E2E_PORT } from './tests/helpers/baseURL'
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
@@ -34,8 +36,11 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev',
+    // Reuses a dev server already running on the port; otherwise starts one.
+    command: `npm run dev -- --port ${E2E_PORT}`,
     reuseExistingServer: true,
-    url: 'http://localhost:3000',
+    url: BASE,
+    // The first compile of the storefront and admin can take a while.
+    timeout: 180_000,
   },
 })
