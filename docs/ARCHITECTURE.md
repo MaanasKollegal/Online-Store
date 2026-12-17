@@ -40,18 +40,21 @@ match nothing, so `(frontend)/[...unknown]/page.tsx` catches them and calls
 
 ## Storefront pages
 
-| URL                | File                       | Data                                                                                   |
-| ------------------ | -------------------------- | -------------------------------------------------------------------------------------- |
-| `/`                | `(frontend)/page.tsx`      | Site settings, visible collections, featured products (or newest if none are featured) |
-| `/shop/[slug]`     | `shop/[slug]/page.tsx`     | One collection's products; `?sort=` and `?page=`                                       |
-| `/products/[slug]` | `products/[slug]/page.tsx` | Product, plus up to 4 others from the same collection                                  |
-| `/search?q=`       | `search/page.tsx`          | Search on name, short description and collection name                                  |
-| `/about`           | `about/page.tsx`           | About text and contact details from Site settings                                      |
+| URL                | File                       | Data                                                                                                 |
+| ------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `/`                | `(frontend)/page.tsx`      | Site settings, visible collections, featured products (or newest if none are featured)               |
+| `/shop/[slug]`     | `shop/[slug]/page.tsx`     | One collection's products; `?sort=` and `?page=`                                                     |
+| `/products/[slug]` | `products/[slug]/page.tsx` | Product, plus up to 4 others from the same collection                                                |
+| `/search?q=`       | `search/page.tsx`          | Search on name, short description and collection name                                                |
+| `/about`           | `about/page.tsx`           | About text and contact details from Site settings                                                    |
+| `/cart`            | `cart/page.tsx`            | The bag (from the `cart` cookie), priced from the database                                           |
+| `/checkout`        | `checkout/page.tsx`        | Bag, active delivery options, checkout settings; redirects to `/cart` if the bag is empty or changed |
+| `/orders/[token]`  | `orders/[token]/page.tsx`  | One order by its private token (404 otherwise); `noindex`, no referrer                               |
 
 All of them are **React Server Components**: they run on the server, query
 the database directly and send HTML. Only small interactive pieces are Client
-Components (`'use client'`): the photo gallery, the sort dropdown and the
-nav links' active state.
+Components (`'use client'`): the photo gallery, the sort dropdown, the nav
+links' active state, the add-to-bag form and the checkout form.
 
 Pages are rendered **on every request** (`export const dynamic = 'force-dynamic'`
 in the layout), so an edit in the admin shows up on the next page load. For a
@@ -104,10 +107,83 @@ prices) and, for later phases, `carts`, `orders`, `addresses` and
 default product collection and adds our fields (descriptions, gallery, sale
 price, collection, featured) and admin layout.
 
-Carts, orders, addresses and transactions already exist in the database but are
-**hidden from the admin menu** until their phase. They can't be switched off:
-the plugin's type generator always references them, and disabling them breaks
-`npm run generate:types`.
+Orders are used from Phase 2 (`src/collections/Orders/`, an override like
+Products). Carts, addresses and transactions exist in the database but stay
+**hidden from the admin menu**: the bag is a cookie (below), addresses are
+stored on the order, and transactions arrive with Stripe in Phase 3. They can't
+be switched off: the plugin's type generator always references them, and
+disabling them breaks `npm run generate:types`.
+
+## Cart, checkout and orders
+
+```text
+product page ──"Add to bag"──► addToCart()          ─┐
+/cart        ──− / + / Remove─► updateCartQuantity() ─┼─► `cart` cookie "12*2.15*1"
+                                removeFromCart()     ─┘   (product id * quantity, max 50 lines)
+/checkout    ──"Place order"──► placeOrderAction() ──► placeOrder()  (src/lib/orders/placeOrder.ts)
+                                    │                      1. validate the form (zod, src/lib/checkout/schema.ts)
+                                    │                      2. same checkoutId already ordered? return that order
+                                    │                      3. orders paused? → message
+                                    │                      4. re-price the bag from the database
+                                    │                      5. delivery option allowed for this bag and address?
+                                    │                      6. total = subtotal + fee + tax; equals what the
+                                    │                         shopper saw? (else refresh and ask again)
+                                    │                      7. take stock, product by product (atomic)
+                                    │                      8. create the order (number, token, snapshots)
+                                    │                      9. payment provider: manual → nothing to do
+                                    ▼
+                        clear the cookie, redirect to /orders/<token>?placed=1
+```
+
+**The bag** (`src/lib/cart/`): `cart.ts` parses and edits the cookie value
+(pure functions, unit-tested), `server.ts` reads and writes the cookie
+(httpOnly, SameSite=Lax, Secure in production, 30 days), `pricing.ts` prices
+lines against products (pure), and `load.ts` loads those products with the
+storefront visibility rule. The cookie holds ids and quantities only; prices,
+names and stock come from the database on every request, and lines for
+products that disappeared, sold out or dropped in stock are flagged on the bag
+page. Checkout is blocked until the shopper has seen those changes.
+
+**Delivery rules** (`src/lib/delivery.ts`, pure): `checkEligibility()` says
+whether an option fits a subtotal and destination (active, minimum order,
+allowed states, ZIP area such as `940*`), and `deliveryFee()` applies the
+free-over threshold. The checkout form runs the same functions in the browser
+for instant feedback, and `placeOrder()` runs them again on the server.
+
+**Orders** (`src/collections/Orders/`): the plugin's fields plus order number
+(from Checkout settings' first number, then highest + 1, retried if two
+checkouts collide), `accessToken` (32 random bytes, base64url), `checkoutId`
+(a UUID in a hidden form field: pressing "Place order" twice gives one order),
+item name and unit-price snapshots, subtotal, delivery fee, tax and total in
+cents, customer and delivery details, payment status and method, tracking,
+private notes, a status history, and `stockReserved`. Hooks in `hooks.ts`
+number new orders, append history entries (with the admin's email, "Checkout"
+or "System") and put stock back once when an order moves to Cancelled or
+Refunded. Statuses and their customer-facing wording live in
+`src/lib/orders/status.ts`.
+
+**Locked fields**: items, money fields, order number, history, paid date, stock
+flag, payment method and the customer's note have field access
+`update: () => false`. Payload checks that before the hooks run, so the hooks
+can still write them, but nobody can change them through the admin or API.
+
+**Stock without transactions**: the SQLite adapter runs without transactions
+here, so step 7 is one conditional update per product
+(`inventory = inventory - n WHERE inventory >= n`, through
+`payload.db.updateOne` with `$inc`). If a later line or the order insert
+fails, the lines already taken are given back.
+
+**Payment seam** (`src/lib/payments/`): a `PaymentProvider` has
+`startPayment({ order, confirmationUrl })` and returns either `none` (manual:
+show the instructions) or a `redirect` URL (Stripe Checkout in Phase 3). The
+order is created first, unpaid, so a failed or abandoned payment never loses
+the order.
+
+**Admin pieces** (`src/components/admin/`): `OrdersOverview` (dashboard tiles
+and latest orders, a Server Component using the Local API),
+`CustomerLinkField` (copyable order link), `HistoryRowLabel` and
+`OrderItemRowLabel` (row titles). They are registered by path in the config;
+run `npm run generate:importmap` after adding one.
 
 ## Access control: who can see what
 
@@ -115,15 +191,21 @@ Rules live in `src/access/index.ts` and are attached to each collection (the
 ecommerce plugin composes its own rules for carts, orders, addresses and
 transactions from the same functions). Payload applies them to every **admin** and **REST/GraphQL** request.
 
-| Collection                        | Read                                                              | Create / update / delete                                                         |
-| --------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Products                          | Everyone: **published only**. Admins: all                         | Admins                                                                           |
-| Collections, Media, Site settings | Everyone                                                          | Admins                                                                           |
-| Users                             | Admins: all. A logged-in user: only themselves. Visitors: nobody  | Admins (a user may edit their own account, but never their `roles`)              |
-| Carts                             | Admins, the owning customer, or a guest holding the cart's secret | Anyone may create a cart (the plugin's guest-cart default; unused until Phase 2) |
-| Orders                            | Admins, or the owning customer                                    | Admins (Phase 3 creates orders after payment)                                    |
-| Addresses                         | Admins, or the owning customer                                    | Logged-in users create; owners edit                                              |
-| Transactions                      | Admins                                                            | Admins (the payment adapter, Phase 3)                                            |
+Customers see their order through `/orders/<token>` only: the page loads the
+order on the server by its token, and the token itself is readable by admins
+only (field access).
+
+| Collection                        | Read                                                              | Create / update / delete                                                                                              |
+| --------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Products                          | Everyone: **published only**. Admins: all                         | Admins                                                                                                                |
+| Collections, Media, Site settings | Everyone                                                          | Admins                                                                                                                |
+| Users                             | Admins: all. A logged-in user: only themselves. Visitors: nobody  | Admins (a user may edit their own account, but never their `roles`)                                                   |
+| Carts                             | Admins, the owning customer, or a guest holding the cart's secret | Anyone may create a cart (the plugin's default; unused: the bag is a cookie)                                          |
+| Orders                            | Admins, or the owning customer (guest orders have none)           | Nobody creates through the API (only the checkout, via the Local API); admins update and delete, except locked fields |
+| Delivery options                  | Everyone: **active only**. Admins: all                            | Admins                                                                                                                |
+| Checkout settings                 | Everyone (the checkout needs them)                                | Admins                                                                                                                |
+| Addresses                         | Admins, or the owning customer                                    | Logged-in users create; owners edit                                                                                   |
+| Transactions                      | Admins                                                            | Admins (the payment adapter, Phase 3)                                                                                 |
 
 The first account created on an empty database automatically becomes an admin
 (`ensureFirstUserIsAdmin` in `Users.ts`), so the "Create first user" screen
@@ -182,17 +264,25 @@ Files live in `media/` locally (git-ignored). For hosting, a storage adapter
 
 ## Testing
 
-| Suite                                      | Tool       | Database               | What it covers                                                                |
-| ------------------------------------------ | ---------- | ---------------------- | ----------------------------------------------------------------------------- |
-| `tests/int/catalog.int.spec.ts`            | Vitest     | none                   | Price formatting, sort/page parsing, stock, sale, WhatsApp links, image sizes |
-| `tests/int/access.int.spec.ts`             | Vitest     | `online-store.test.db` | Roles, first-user admin, draft visibility, who can edit what                  |
-| `tests/int/storefront-queries.int.spec.ts` | Vitest     | `online-store.test.db` | The visibility rule, sorting, pagination, featured fallback, search           |
-| `tests/e2e/*.e2e.spec.ts`                  | Playwright | your `online-store.db` | Smoke tests of the store and admin in a real browser                          |
+| Suite                                                 | Tool       | Database               | What it covers                                                                |
+| ----------------------------------------------------- | ---------- | ---------------------- | ----------------------------------------------------------------------------- |
+| `tests/int/catalog.int.spec.ts`                       | Vitest     | none                   | Price formatting, sort/page parsing, stock, sale, WhatsApp links, image sizes |
+| `tests/int/access.int.spec.ts`                        | Vitest     | `online-store.test.db` | Roles, first-user admin, draft visibility, who can edit what                  |
+| `tests/int/storefront-queries.int.spec.ts`            | Vitest     | `online-store.test.db` | The visibility rule, sorting, pagination, featured fallback, search           |
+| `tests/int/cart.int.spec.ts`                          | Vitest     | none                   | Cart cookie format and edits, bag pricing and stock notes                     |
+| `tests/int/checkout-rules.int.spec.ts`                | Vitest     | none                   | Delivery eligibility, fees, ZIP areas, checkout form validation, US helpers   |
+| `tests/int/orders.int.spec.ts`                        | Vitest     | `online-store.test.db` | `placeOrder()`: prices, numbering, idempotency, delivery rules, stock, cancel |
+| `tests/int/order-admin.int.spec.ts`                   | Vitest     | `online-store.test.db` | What admins can change on an order, locked fields, who can read orders        |
+| `tests/e2e/frontend.e2e.spec.ts`, `admin.e2e.spec.ts` | Playwright | your `online-store.db` | Smoke tests of the store and admin in a real browser                          |
+| `tests/e2e/checkout.e2e.spec.ts`                      | Playwright | your `online-store.db` | Product → bag → checkout → order page → admin status change                   |
 
 Integration tests set `DATABASE_URL` to a separate file in `vitest.config.mts`
 and delete it before each run (`tests/globalSetup.ts`), so they can never touch
 the store's data. The e2e tests use the dev server and your local database;
-they add and remove one throwaway admin login.
+they add and remove throwaway admin logins, two test products, a test pickup
+option and the orders they place (`tests/helpers/shopData.ts`). They run one
+file at a time, because SQLite allows one writer at a time, and the test
+processes skip Payload's schema push (the dev server already does it).
 
 ## Database changes during development
 
@@ -205,7 +295,11 @@ Before the store holds real data (Phase 5), the project will switch to
 **migrations** (`npm run payload migrate:create`, committed to git, applied with
 `npm run payload migrate`), so every schema change is reviewed and repeatable.
 
-## Known limitations (Phase 1)
+## Known limitations
+
+Phase 2's are listed in [phases/PHASE-2.md](phases/PHASE-2.md#known-limitations)
+(no order emails yet, stock without transactions, drafts and open forms can
+overwrite stock). From Phase 1:
 
 - **Products in hidden collections are still readable through the REST API**
   (`/api/products`) if someone knows to look. The storefront never shows them,
@@ -213,7 +307,5 @@ Before the store holds real data (Phase 5), the project will switch to
   secret, extend `adminOrPublishedStatus` with the collection check.
 - Search uses SQL `LIKE` (substring match). Fine for hundreds of products; a
   large catalog would move to SQLite FTS or a search service.
-- No cart or checkout yet: the product page shows a disabled "Add to cart"
-  button and a WhatsApp link. Phase 2 adds the cart.
 - Placeholder photos come from `src/seed/images.ts` (drawn shapes). Replace
   them with real photos in the admin.

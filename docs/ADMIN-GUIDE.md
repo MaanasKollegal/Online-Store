@@ -16,13 +16,20 @@ _Admin_. Accounts with only the _Customer_ role can't open the admin.
 
 ## The menu
 
-| Group    | Item              | What it's for                                            |
-| -------- | ----------------- | -------------------------------------------------------- |
-| Catalog  | **Collections**   | Clothing, Sauces, Jewelry: the sections of the shop      |
-| Catalog  | **Media**         | Every uploaded photo                                     |
-| Catalog  | **Products**      | Everything for sale                                      |
-| Settings | **Users**         | Admin logins                                             |
-| Settings | **Site settings** | Store name, logo, colours, home page and contact details |
+| Group    | Item                  | What it's for                                               |
+| -------- | --------------------- | ----------------------------------------------------------- |
+| Catalog  | **Collections**       | Clothing, Sauces, Jewelry: the sections of the shop         |
+| Catalog  | **Media**             | Every uploaded photo                                        |
+| Catalog  | **Products**          | Everything for sale                                         |
+| Settings | **Users**             | Admin logins                                                |
+| Settings | **Site settings**     | Store name, logo, colours, home page and contact details    |
+| Orders   | **Delivery options**  | Shipping, local drop-off and pickup: fees and where they go |
+| Orders   | **Orders**            | Every order placed in the shop                              |
+| Orders   | **Checkout settings** | Pause orders, payment instructions, limits                  |
+
+The dashboard (the first screen after login) starts with **Orders at a
+glance**: how many orders are new, being prepared or ready, shipped, and not
+paid yet. Click a tile to see those orders.
 
 ## Add a product
 
@@ -101,11 +108,86 @@ the store without unpublishing anything. Useful for seasonal items.
 
 Changes show up on the next page load.
 
+## Orders
+
+![Order history](screenshots/admin-order-history.jpg)
+
+A new order appears under **Orders → Orders** with status **New** and payment
+**Not paid yet**. Nothing is charged online yet, so a typical order goes:
+
+1. **Contact the customer** to arrange payment. Their email and phone are in
+   the sidebar and on the _Customer & delivery_ tab, with the delivery address
+   or pickup choice and any note they left.
+2. When the money arrives, set **Payment Status** to **Paid** and **Save**.
+   The paid date is recorded.
+3. Set **Status** to **Preparing** while you pack it, then **Ready for pickup /
+   drop-off** or **Shipped**. For shipping, add the tracking number and link
+   on the _Fulfilment_ tab; the customer's page shows a "Track your parcel"
+   link.
+4. Set **Completed** once it's delivered or picked up.
+
+Every change is saved on the _History_ tab with the time and who made it.
+The customer sees the status in friendlier words (New = "Received",
+Preparing = "Being prepared", Completed = "Delivered").
+
+**The customer's order page**: the sidebar's **Customer's order link** opens
+it; the copy button copies it so you can text or email it. Anyone with the
+link can see the order, so send it only to the customer.
+
+**Cancelling**: set Status to **Cancelled** (or **Refunded** if you returned
+their money). The items go back into stock automatically, once. If you later
+change a cancelled order back, adjust the product's inventory by hand.
+
+**What you can't change**: the items, prices and totals are locked after
+checkout, because they're what the customer agreed to pay. To change an order,
+cancel it and ask the customer to order again (or write the change in
+_Private notes_ on the _Fulfilment_ tab).
+
+**Stock while orders come in**: each order lowers the product's inventory. If
+you have a product open in another tab, or an unpublished draft of it, saving
+or publishing it can put the old number back. Reload the product before
+changing its stock.
+
+## Delivery options
+
+![Delivery option](screenshots/admin-delivery-option-edit.jpg)
+
+**Orders → Delivery options** lists the ways customers can receive an order.
+Each has:
+
+- **Type**: _Shipping_ and _Local drop-off_ ask for a US address; _Pickup_
+  doesn't and shows your **pickup instructions** after ordering.
+- **Fee**, and optionally **Free for orders over** (e.g. free shipping over
+  $75) and a **Minimum order**.
+- **Delivers to these states**: California by default. Empty means any US
+  state.
+- **Delivery area (ZIP codes)** for drop-off: list them separated by commas or
+  new lines; `940*` matches every ZIP starting with 940. Empty means anywhere in
+  the allowed states.
+- **Active**: untick to hide an option without deleting it. **Order at
+  checkout**: lower numbers are listed first.
+
+At checkout, options that don't fit the customer's bag or address are shown
+greyed out with the reason ("Only delivers to CA.").
+
+## Checkout settings
+
+**Orders → Checkout settings**:
+
+- **Accepting orders**: untick to pause the shop (e.g. while travelling). The
+  bag still works; the bag and checkout pages show your **paused message** and
+  no order can be placed.
+- **Payment instructions**: shown at checkout and on the order page until the
+  order is marked paid. Say how you'll collect payment.
+- **Most of one item per order**: a cap on top of stock (default 10).
+- **First order number**: used only before the first order (default 1001).
+
 ## Backups
 
 Everything you enter is in two places in the project folder:
 
-- `online-store.db`: products, collections, settings and users.
+- `online-store.db`: products, collections, orders, delivery options,
+  settings and users.
 - `media/`: the uploaded photos.
 
 Copy both (while the server is stopped) to back up the store.
