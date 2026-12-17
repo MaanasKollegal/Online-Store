@@ -112,6 +112,12 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node }}
+          # Without this, setup-node uses whatever version of the line is
+          # pre-installed on the runner image, which can lag weeks behind
+          # (Ubuntu had 26.13.1 when 26.15.0 was out). Always testing the
+          # newest release matches what people download from nodejs.org,
+          # and keeps us above the minimums in "engines".
+          check-latest: true
           # Caches npm's download cache (~/.npm), keyed on package-lock.json,
           # so `npm ci` doesn't re-download every package on each run.
           cache: npm
