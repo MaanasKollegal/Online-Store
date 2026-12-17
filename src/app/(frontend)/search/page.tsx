@@ -5,12 +5,23 @@ import { Pagination } from '@/components/Pagination'
 import { ProductGrid } from '@/components/ProductGrid'
 import { SortSelect } from '@/components/SortSelect'
 import { parsePage, parseSort } from '@/lib/catalog'
-import { searchProducts } from '@/lib/queries'
+import { getSiteSettings, searchProducts } from '@/lib/queries'
+import { pageMetadata } from '@/lib/seo'
 
 type Props = { searchParams: Promise<{ q?: string; sort?: string; page?: string }> }
 
-/** Search queries change per visitor, so search pages are kept out of search engines. */
-export const metadata: Metadata = { title: 'Search', robots: { index: false } }
+/**
+ * Search results change per visitor and per query, so they are kept out of
+ * search engines: `noIndex` adds "noindex, follow" (don't list this page, but
+ * do follow its product links). robots.txt also asks crawlers to skip /search.
+ *
+ * The canonical URL is plain /search whatever the query, so a results link
+ * shared on WhatsApp still gets the store's normal preview.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettings()
+  return pageMetadata(settings, { title: 'Search', path: '/search', noIndex: true })
+}
 
 /** Longest search text we accept; anything longer is cut, to keep queries cheap. */
 const MAX_QUERY_LENGTH = 100

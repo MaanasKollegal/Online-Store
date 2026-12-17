@@ -19,8 +19,10 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     include: ['tests/int/**/*.int.spec.ts'],
     // Values here win over .env (dotenv never overwrites variables already set).
+    // TEST_DATABASE_URL lets two test runs use separate files at the same time
+    // (e.g. `TEST_DATABASE_URL=file:./online-store.test-b.db npm run test:int`).
     env: {
-      DATABASE_URL: 'file:./online-store.test.db',
+      DATABASE_URL: process.env.TEST_DATABASE_URL || 'file:./online-store.test.db',
       PAYLOAD_SECRET: 'test-only-secret-not-used-anywhere-else',
     },
     // All test files share one SQLite file, so run them one at a time.

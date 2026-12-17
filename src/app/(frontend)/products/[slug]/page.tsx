@@ -2,31 +2,54 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { JsonLd } from '@/components/JsonLd'
 import { Price } from '@/components/Price'
 import { ProductGallery } from '@/components/ProductGallery'
 import { ProductGrid } from '@/components/ProductGrid'
 import { RichText } from '@/components/RichText'
 import { StockStatus } from '@/components/StockStatus'
-import type { Category, Media } from '@/payload-types'
+import type { Category } from '@/payload-types'
 import { stockStatus } from '@/lib/catalog'
-import { asMedia, mediaUrl } from '@/lib/media'
+import { formatPrice } from '@/lib/money'
 import { getProductBySlug, getRelatedProducts, getSiteSettings } from '@/lib/queries'
+import { absoluteUrl, galleryImages, mediaShareImage, pageMetadata } from '@/lib/seo'
+import { breadcrumbJsonLd, productJsonLd } from '@/lib/structuredData'
 import { whatsappLink } from '@/lib/whatsapp'
 
 type Props = { params: Promise<{ slug: string }> }
 
+/**
+ * Title, description and link preview for a product.
+ *
+ * This is what people see when the owner pastes a product link into WhatsApp:
+ * the first gallery photo, the product name and "$24.00 · short description".
+ * The price leads the description because it is the first thing a buyer asks.
+ *
+ * Both functions call getProductBySlug(slug) and getSiteSettings(); React
+ * `cache()` makes the page reuse these results instead of querying twice.
+ */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
-  const product = await getProductBySlug(slug)
+  const [product, settings] = await Promise.all([getProductBySlug(slug), getSiteSettings()])
+  // Unknown or hidden product: the page itself calls notFound(), which
+  // renders the 404 page (with the layout's default metadata).
   if (!product) return {}
 
-  const image = asMedia(product.gallery?.[0]?.image)
-  return {
+  const description =
+    [formatPrice(product.priceInUSD), product.shortDescription].filter(Boolean).join(' · ') ||
+    undefined
+
+  return pageMetadata(settings, {
     title: product.title,
-    description: product.shortDescription ?? undefined,
-    // Link previews (WhatsApp, iMessage, Instagram) show this photo.
-    openGraph: image ? { images: [{ url: mediaUrl(image, 'large'), alt: image.alt }] } : undefined,
-  }
+    description,
+    path: `/products/${product.slug}`,
+    // Up to 4 photos: WhatsApp and iMessage show the first; Facebook lets the
+    // sharer pick one. More would only bloat the <head>. With no photos,
+    // pageMetadata falls back to the store-wide share image.
+    images: galleryImages(product)
+      .slice(0, 4)
+      .flatMap((media) => mediaShareImage(media) ?? []),
+  })
 }
 
 /**
@@ -46,15 +69,10 @@ export default async function ProductPage({ params }: Props) {
   // depth: 1 populated these relationships; the type guards narrow away the
   // "just an ID" case for TypeScript.
   const category = typeof product.category === 'object' ? (product.category as Category) : null
-  const images = (product.gallery ?? [])
-    .map((item) => asMedia(item.image))
-    .filter((m): m is Media => m !== null)
+  const images = galleryImages(product)
   const soldOut = stockStatus(product) === 'out'
 
-  const productUrl = new URL(
-    `/products/${product.slug}`,
-    process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
-  )
+  const productUrl = absoluteUrl(`/products/${product.slug}`)
   const whatsapp = whatsappLink(
     settings.whatsappNumber,
     `Hi! I'm interested in "${product.title}": ${productUrl}`,
@@ -62,6 +80,19 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <div className="container-page py-8 sm:py-12">
+      {/*
+        Structured data for Google (invisible to shoppers): price, currency,
+        stock and photos for rich results, plus the same breadcrumb trail as
+        the <nav> below. Built in src/lib/structuredData.ts.
+      */}
+      <JsonLd data={productJsonLd(product, settings)} />
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: 'Home', path: '/' },
+          ...(category ? [{ name: category.title, path: `/shop/${category.slug}` }] : []),
+          { name: product.title, path: `/products/${product.slug}` },
+        ])}
+      />
       <nav aria-label="Breadcrumb" className="mb-6 text-sm text-muted">
         <Link href="/">Home</Link>
         {category && (

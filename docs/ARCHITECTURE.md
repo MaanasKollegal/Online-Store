@@ -47,6 +47,18 @@ match nothing, so `(frontend)/[...unknown]/page.tsx` catches them and calls
 | `/products/[slug]` | `products/[slug]/page.tsx` | Product, plus up to 4 others from the same collection                                  |
 | `/search?q=`       | `search/page.tsx`          | Search on name, short description and collection name                                  |
 | `/about`           | `about/page.tsx`           | About text and contact details from Site settings                                      |
+| `/contact`         | `contact/page.tsx`         | The `contact` page doc (intro), the Contact form, contact details from Site settings   |
+| `/[slug]`          | `[slug]/page.tsx`          | One published info page (Delivery, Returns, FAQ, Privacy, Terms, ...)                  |
+| `/og-image`        | `og-image/route.tsx`       | Generated 1200×630 link preview card (PNG) from Site settings                          |
+| `/sitemap.xml`     | `app/sitemap.ts`           | Every public URL with last-modified dates and product photos                           |
+| `/robots.txt`      | `app/robots.ts`            | Crawler rules and the sitemap's address                                                |
+
+**Which route answers a one-segment URL**: fixed routes (`/about`, `/contact`,
+`/search`, `/og-image`) always win; any other single segment goes to
+`[slug]`, which shows the published page with that slug or the store 404;
+two or more unknown segments go to the `[...unknown]` catch-all (404). Page
+slugs that would clash with a fixed route (or a planned one such as `/cart`)
+are refused on save: see `RESERVED_PAGE_SLUGS` in `src/lib/pages.ts`.
 
 All of them are **React Server Components**: they run on the server, query
 the database directly and send HTML. Only small interactive pieces are Client
@@ -82,7 +94,13 @@ Category (admin label "Collection")      Product (from the ecommerce plugin)
 Media: uploaded images + alt text, generated sizes (thumbnail, card, large)
 Users: email/password login, roles: admin | customer
 SiteSettings (global): store name, logo, accent colour, home page text,
-                       announcement, About text, email, WhatsApp, Instagram
+                       announcement, About text, email, WhatsApp, Instagram,
+                       SEO description, link preview image
+Page: title, slug, _status (draft/published), summary, content (rich text),
+      faqs[] (question, answer), footerColumn (help | legal | none),
+      sortOrder, lastUpdated, hasPlaceholderText
+ContactMessage: name, email, phone, topic, orderNumber, message,
+                status (new | replied | closed), internalNotes
 ```
 
 **Why "Category" is labelled "Collection"**: shoppers and shop owners say
@@ -119,6 +137,8 @@ transactions from the same functions). Payload applies them to every **admin** a
 | --------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Products                          | Everyone: **published only**. Admins: all                         | Admins                                                                           |
 | Collections, Media, Site settings | Everyone                                                          | Admins                                                                           |
+| Pages                             | Everyone: **published only**. Admins: all                         | Admins                                                                           |
+| Contact messages                  | Admins                                                            | **Nobody** via API/admin (only the Contact server action). Admins update/delete  |
 | Users                             | Admins: all. A logged-in user: only themselves. Visitors: nobody  | Admins (a user may edit their own account, but never their `roles`)              |
 | Carts                             | Admins, the owning customer, or a guest holding the cart's secret | Anyone may create a cart (the plugin's guest-cart default; unused until Phase 2) |
 | Orders                            | Admins, or the owning customer                                    | Admins (Phase 3 creates orders after payment)                                    |
@@ -147,6 +167,87 @@ collection and every product in it, without unpublishing anything.
 
 `tests/int/storefront-queries.int.spec.ts` checks this rule; removing it makes
 five tests fail.
+
+## Info pages
+
+Delivery, Returns, FAQ, Privacy, Terms (and any page the owner adds) are
+documents in the `pages` collection (`src/collections/Pages.ts`), rendered by
+`(frontend)/[slug]/page.tsx`. Like products, they have drafts and version
+history, and the storefront only reads published versions
+(`getPageBySlug` / `getPublishedPages` in `queries.ts`).
+
+- **Footer**: `SiteFooter` is an async Server Component that loads the
+  published pages itself and sorts them into the _Help_ column and the legal
+  links by `footerColumn` and `sortOrder`.
+- **Questions & answers**: `PageFaqs` renders the `faqs` array with native
+  `<details>`/`<summary>` (no client JavaScript) and adds FAQPage structured
+  data built by `src/lib/faq.ts`.
+- **Placeholder text**: starter pages come from `src/seed/pages.ts` with
+  `[PLACEHOLDERS]` and `hasPlaceholderText: true`. While the flag is on, the
+  page shows `PlaceholderNotice` and `RichText` wraps placeholders in a yellow
+  `<mark>` (a custom Lexical text converter, `src/lib/placeholders.ts`), and
+  the FAQ structured data is left out so sample answers never reach search
+  results.
+- **Seeding**: `seedPages()` (`src/seed/seedPages.ts`) only creates pages
+  whose slug doesn't exist yet, checking saved versions too, so it never
+  overwrites the owner's text or resurrects a renamed page.
+  `npm run seed:pages` runs it on its own.
+
+## Contact form
+
+```text
+ContactForm.tsx ('use client', useActionState)
+   └─ form action ──► contact/actions.ts ('use server')
+                         reads the client IP from headers()
+                         └─► submitContactMessage()   src/lib/contactMessages.ts
+                               1. parseContactForm()  src/lib/contact.ts (pure)
+                               2. spam traps: honeypot field + 3 s minimum
+                               3. rate limit: 5 saved / IP / 10 min (rateLimit.ts)
+                               4. payload.create (Local API) → contact-messages
+```
+
+- **Why the Local API**: the collection's `create` access is `() => false`, so
+  `POST /api/contact-messages` and the admin's "Create new" are closed. The
+  server action is the only way in, and it always runs the checks above.
+- **Spam traps report success** without saving, so bots learn nothing.
+- **Works without JavaScript**: the form is a real `<form>` posting to a
+  server action; with JavaScript React submits it in the background. After an
+  error the fields are re-created (new `key`) with the submitted values, so
+  React 19's automatic form reset doesn't wipe what the shopper typed.
+- **Logging** never includes the message or email address (Drizzle errors
+  embed SQL parameters, so only the error type, codes and stack are logged).
+- No email is sent yet; messages are read in the admin.
+
+## SEO
+
+All helpers live in `src/lib/seo.ts` (metadata, URLs, share images) and
+`src/lib/structuredData.ts` (JSON-LD builders, pure functions).
+
+- **`pageMetadata(settings, { title, description, path, images })`** returns
+  the complete metadata for a page: title, description, absolute canonical
+  URL, Open Graph and Twitter card. Next.js merges layout and page metadata
+  _shallowly_, so a page that sets `openGraph` replaces the layout's entire
+  object; building it whole avoids losing `siteName`/`locale` on some pages.
+- **Canonical URLs**: every page sets its own (the layout deliberately does
+  not, or every page would inherit the home page's). Collection pages ignore
+  `?sort=` and keep `?page=N` for N > 1.
+- **Link preview image**: page photo (products, collection covers) → Site
+  settings "Link preview image" → home hero photo → the generated card at
+  `/og-image` (`ImageResponse`, cached for an hour).
+- **Structured data**: `OnlineStore` + `WebSite` on the home page, `Product`
+  (price in dollars as a string, `USD`, InStock/OutOfStock) and
+  `BreadcrumbList` on products, `BreadcrumbList` on collections, `FAQPage` on
+  info pages with questions. `<JsonLd>` serialises with `<` escaped as
+  `\u003c`, so content can never close the `<script>` tag.
+- **sitemap.xml / robots.txt** are generated per request (`dynamic =
+'force-dynamic'`) from the same queries as the pages, so drafts and hidden
+  collections never appear. robots.txt blocks `/admin`, `/api/` and `/search`
+  but allows `/api/media/file/` (product photos) through the longest-match
+  rule.
+- **`ALLOW_SEARCH_INDEXING=false`** (test/staging servers): robots.txt
+  disallows everything and every page gets `noindex, nofollow`.
+- **`NEXT_PUBLIC_SERVER_URL`** must be the real `https://` domain in
+  production: every absolute URL above is built from it.
 
 ## Images
 
@@ -187,11 +288,17 @@ Files live in `media/` locally (git-ignored). For hosting, a storage adapter
 | `tests/int/catalog.int.spec.ts`            | Vitest     | none                   | Price formatting, sort/page parsing, stock, sale, WhatsApp links, image sizes |
 | `tests/int/access.int.spec.ts`             | Vitest     | `online-store.test.db` | Roles, first-user admin, draft visibility, who can edit what                  |
 | `tests/int/storefront-queries.int.spec.ts` | Vitest     | `online-store.test.db` | The visibility rule, sorting, pagination, featured fallback, search           |
+| `tests/int/pages.int.spec.ts`              | Vitest     | `online-store.test.db` | Slug rules, page access (drafts hidden), published-only queries, FAQ JSON-LD  |
+| `tests/int/seed-pages.int.spec.ts`         | Vitest     | `online-store.test.db` | Starter page content rules; seeding is idempotent and never overwrites        |
+| `tests/int/contact.int.spec.ts`            | Vitest     | `online-store.test.db` | Form validation, rate limiter, spam traps, saving, API access closed          |
+| `tests/int/seo.int.spec.ts`                | Vitest     | `online-store.test.db` | Metadata, share images, JSON-LD, robots.txt, sitemap contents                 |
 | `tests/e2e/*.e2e.spec.ts`                  | Playwright | your `online-store.db` | Smoke tests of the store and admin in a real browser                          |
 
 Integration tests set `DATABASE_URL` to a separate file in `vitest.config.mts`
 and delete it before each run (`tests/globalSetup.ts`), so they can never touch
-the store's data. The e2e tests use the dev server and your local database;
+the store's data. Set `TEST_DATABASE_URL=file:./online-store.test-x.db` to run
+two test runs side by side; globalSetup refuses to delete any file whose name
+doesn't end in `.test*.db`. The e2e tests use the dev server and your local database;
 they add and remove one throwaway admin login.
 
 ## Database changes during development
@@ -205,7 +312,14 @@ Before the store holds real data (Phase 5), the project will switch to
 **migrations** (`npm run payload migrate:create`, committed to git, applied with
 `npm run payload migrate`), so every schema change is reviewed and repeatable.
 
-## Known limitations (Phase 1)
+## Known limitations
+
+- **The Contact form's rate limit is in memory**, per server process. Fine for
+  one Node server; a multi-instance or serverless host would need a shared
+  store (e.g. Redis). It resets on restart.
+- **No email notifications** for new contact messages yet; check the admin.
+
+### From Phase 1
 
 - **Products in hidden collections are still readable through the REST API**
   (`/api/products`) if someone knows to look. The storefront never shows them,

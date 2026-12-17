@@ -17,7 +17,7 @@ import config from '@payload-config'
 import { getPayload, type Where } from 'payload'
 import { cache } from 'react'
 
-import type { Category, Product, SiteSetting } from '@/payload-types'
+import type { Category, Page, Product, SiteSetting } from '@/payload-types'
 
 import { DEFAULT_SORT, PRODUCTS_PER_PAGE, SORT_OPTIONS, type SortKey } from './catalog'
 
@@ -66,6 +66,93 @@ export const getCategoryBySlug = cache(async (slug: string): Promise<Category | 
   })
   return docs[0] ?? null
 })
+
+// -----------------------------------------------------------------------------
+// Info pages (Delivery, Returns, FAQ, Privacy, Terms, Contact intro)
+// -----------------------------------------------------------------------------
+// Pages have drafts, and the Local API skips access control, so every query
+// here filters for `_status: published` itself. Drafts are never shown.
+
+/** A published page by slug, or null (the page then 404s). */
+export const getPageBySlug = cache(async (slug: string): Promise<Page | null> => {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'pages',
+    where: { and: [{ slug: { equals: slug } }, { _status: { equals: 'published' } }] },
+    depth: 1,
+    limit: 1,
+  })
+  return docs[0] ?? null
+})
+
+/** Just what the footer and the sitemap need about a page. */
+export type PageLink = Pick<Page, 'id' | 'title' | 'slug' | 'footerColumn' | 'updatedAt'>
+
+/** Every published page, in footer order (sortOrder, then title). */
+export const getPublishedPages = cache(async (): Promise<PageLink[]> => {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'pages',
+    where: { _status: { equals: 'published' } },
+    sort: ['sortOrder', 'title'],
+    // `select` fetches only these columns: no rich text for a list of links.
+    select: { title: true, slug: true, footerColumn: true, updatedAt: true },
+    limit: 100,
+    pagination: false,
+  })
+  return docs as PageLink[]
+})
+
+// -----------------------------------------------------------------------------
+// Sitemap
+// -----------------------------------------------------------------------------
+// src/app/sitemap.ts also reuses getVisibleCategories() and getPublishedPages()
+// above, so the "which collections/pages are public" rules stay in one place.
+
+/**
+ * The most products the sitemap lists.
+ *
+ * Google accepts up to 50,000 URLs per sitemap file, and a home business has a
+ * few hundred products at most, so this is not a real limit: it is a safety
+ * net so one sitemap request can never load an unbounded number of rows into
+ * memory (e.g. after a bad bulk import). If the catalog ever approached it,
+ * the sitemap would be split into several files with `generateSitemaps`.
+ */
+export const SITEMAP_PRODUCT_LIMIT = 5000
+
+/** Just what the sitemap needs about a product. */
+export type SitemapProduct = Pick<Product, 'id' | 'slug' | 'updatedAt' | 'category' | 'gallery'>
+
+/**
+ * Every product a shopper may see (the visibility rule), newest change first,
+ * with only the columns the sitemap uses.
+ *
+ * Kept light on purpose, because crawlers fetch the sitemap often:
+ * - `select` loads only these fields: no descriptions, prices or stock.
+ * - `depth: 1` populates the gallery images (their URLs go into the image
+ *   sitemap) and the collection; `populate` then limits those related
+ *   documents to the few fields needed (`filename` is required for Payload to
+ *   compute an upload's `url`).
+ * - `pagination: false` skips the extra COUNT(*) query that paginated results
+ *   need; `limit` still caps the number of rows.
+ */
+export const getSitemapProducts = async (): Promise<SitemapProduct[]> => {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'products',
+    where: visibleProductsWhere(),
+    select: { slug: true, updatedAt: true, category: true, gallery: true },
+    depth: 1,
+    populate: {
+      media: { alt: true, url: true, filename: true, sizes: { large: { url: true } } },
+      categories: { slug: true },
+    },
+    sort: '-updatedAt',
+    limit: SITEMAP_PRODUCT_LIMIT,
+    pagination: false,
+  })
+  return docs as SitemapProduct[]
+}
 
 // -----------------------------------------------------------------------------
 // Products

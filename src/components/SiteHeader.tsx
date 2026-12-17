@@ -11,7 +11,7 @@ type Props = {
   categories: Category[]
 }
 
-/** Announcement bar, logo, search box and the collections menu. */
+/** Announcement bar, logo, search box and the main menu (Home, collections, About, Contact). */
 export function SiteHeader({ settings, categories }: Props) {
   const logo = asMedia(settings.logo)
 
@@ -78,6 +78,8 @@ export function SiteHeader({ settings, categories }: Props) {
               </NavLink>
             ))}
             <NavLink href="/about">About</NavLink>
+            {/* Contact form + details; its intro text is the "contact" page in Admin → Pages. */}
+            <NavLink href="/contact">Contact</NavLink>
           </div>
         </nav>
       </header>

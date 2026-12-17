@@ -15,7 +15,9 @@ import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
 import { Categories } from './collections/Categories'
+import { ContactMessages } from './collections/ContactMessages'
 import { Media } from './collections/Media'
+import { Pages } from './collections/Pages'
 import { Users } from './collections/Users'
 import { SiteSettings } from './globals/SiteSettings'
 import { plugins } from './plugins'
@@ -35,7 +37,8 @@ export default buildConfig({
 
   // Collections = database tables with admin screens and APIs.
   // `products` is not listed here: the ecommerce plugin adds it (src/plugins.ts).
-  collections: [Categories, Media, Users],
+  // Pages = info pages (Delivery, FAQ, ...); ContactMessages = Contact form inbox.
+  collections: [Categories, Media, Pages, ContactMessages, Users],
 
   // Globals = single documents (settings).
   globals: [SiteSettings],

@@ -1,12 +1,28 @@
+import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 
 import { ImagePlaceholder } from '@/components/ImagePlaceholder'
+import { JsonLd } from '@/components/JsonLd'
 import { ProductGrid } from '@/components/ProductGrid'
 import { RichText } from '@/components/RichText'
 import { asMedia, mediaUrl } from '@/lib/media'
 import { getHomeProducts, getSiteSettings, getVisibleCategories } from '@/lib/queries'
+import { pageMetadata } from '@/lib/seo'
+import { organizationJsonLd, websiteJsonLd } from '@/lib/structuredData'
 import { whatsappLink } from '@/lib/whatsapp'
+
+/**
+ * Home page metadata: no `title`, so the layout's default (the plain store
+ * name) is used rather than "Home · Store". The description and link preview
+ * image come from Site settings (SEO tab), and the canonical URL is the bare
+ * domain, so links shared with tracking parameters (?fbclid=..., ?utm_...)
+ * still count as the home page.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettings()
+  return pageMetadata(settings, { path: '/' })
+}
 
 /** Home page: hero, collection cards, featured products, About strip. */
 export default async function HomePage() {
@@ -20,6 +36,14 @@ export default async function HomePage() {
 
   return (
     <>
+      {/*
+        Structured data for Google: who the store is (name, logo, contact,
+        Instagram, delivery area) and the site's name for search results.
+        Only on the home page, as Google recommends. See src/lib/structuredData.ts.
+      */}
+      <JsonLd data={organizationJsonLd(settings)} />
+      <JsonLd data={websiteJsonLd(settings)} />
+
       {/* ---------- Hero ---------- */}
       <section className="relative isolate border-b border-line py-16 sm:py-28">
         {heroImage ? (
