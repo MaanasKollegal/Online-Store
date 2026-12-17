@@ -86,9 +86,14 @@ jobs:
         # The store is developed on Windows and will be hosted on Linux, so
         # both must work.
         os: [ubuntu-latest, windows-latest]
-        # The two Node.js LTS lines this project supports (see "engines" in
-        # package.json). setup-node installs the newest release of each line.
-        node: ['22', '24']
+        # Every Node.js LTS line this project supports (see "engines" in
+        # package.json), so a change that only breaks one line is caught.
+        # setup-node installs the newest release of each line. 26 is the
+        # current LTS and the recommended version for development.
+        # Deliberately explicit rather than `node-version-file: .nvmrc`: CI
+        # should prove all supported lines work, not only the recommended one.
+        # Update this list whenever "engines" changes.
+        node: ['22', '24', '26']
 
     # Use bash on every OS (Windows runners ship Git Bash), so each `run:`
     # below means the same thing everywhere.
@@ -224,8 +229,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # One status for the whole matrix. In branch protection, require "CI result"
-  # instead of the four "Test (...)" checks, so changing the matrix later
-  # (say, adding Node 26) never requires editing the protection rule.
+  # instead of the six "Test (...)" checks, so changing the matrix later
+  # (say, adding Node 28) never requires editing the protection rule.
   ci-result:
     name: CI result
     if: ${{ always() }}
