@@ -66,6 +66,12 @@ export default buildConfig({
    */
   db: sqliteAdapter({
     client: { url: process.env.DATABASE_URL || '' },
+    // Wait up to 5 s for another process's write (the seed script, a test,
+    // a backup) instead of failing at once with "database is locked". With
+    // the default of 0, a read that hit a lock could keep holding its own
+    // read lock afterwards, so other processes couldn't write until the
+    // server restarted. Found by the Phase 2 e2e tests.
+    busyTimeout: 5000,
   }),
 
   // Image processing for uploads (resizing, WebP, focal point crops).

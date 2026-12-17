@@ -34,6 +34,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
+  await page.context().close()
   await deleteShopData(data)
 })
 
@@ -129,6 +130,7 @@ test.describe('Managing the order in the admin', () => {
   })
 
   test.afterAll(async () => {
+    await admin.context().close()
     await cleanupTestUser(ordersAdmin)
   })
 

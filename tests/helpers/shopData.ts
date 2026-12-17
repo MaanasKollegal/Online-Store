@@ -34,8 +34,24 @@ async function payloadInstance(): Promise<Payload> {
   return getTestPayload()
 }
 
+/**
+ * Removes test data left behind by an interrupted run (one whose cleanup
+ * never ran), recognised by the "e2e-" slugs and "E2E pickup" names below.
+ */
+async function deleteLeftovers(payload: Payload): Promise<void> {
+  await payload.delete({ collection: 'orders', where: { customerEmail: { equals: E2E_EMAIL } } })
+  await payload.delete({
+    collection: 'products',
+    where: { slug: { like: 'e2e-' } },
+    trash: true,
+  })
+  await payload.delete({ collection: 'delivery-methods', where: { name: { like: 'E2E pickup' } } })
+  await payload.delete({ collection: 'categories', where: { slug: { like: 'e2e-' } } })
+}
+
 export async function createShopData(): Promise<ShopData> {
   const payload = await payloadInstance()
+  await deleteLeftovers(payload)
   const suffix = randomUUID().slice(0, 8)
 
   const category = await payload.create({

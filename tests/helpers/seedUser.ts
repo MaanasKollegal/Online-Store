@@ -13,34 +13,12 @@ export const testUser = {
  */
 export async function seedTestUser(user: typeof testUser = testUser): Promise<void> {
   const payload = await getTestPayload()
-
-  // Delete existing test user if any
-  await payload.delete({
-    collection: 'users',
-    where: {
-      email: {
-        equals: user.email,
-      },
-    },
-  })
-
-  // Create fresh test user
-  await payload.create({
-    collection: 'users',
-    data: user,
-  })
+  await payload.delete({ collection: 'users', where: { email: { equals: user.email } } })
+  await payload.create({ collection: 'users', data: user })
 }
 
 /** Deletes the e2e admin login after the tests. */
 export async function cleanupTestUser(user: typeof testUser = testUser): Promise<void> {
   const payload = await getTestPayload()
-
-  await payload.delete({
-    collection: 'users',
-    where: {
-      email: {
-        equals: user.email,
-      },
-    },
-  })
+  await payload.delete({ collection: 'users', where: { email: { equals: user.email } } })
 }
