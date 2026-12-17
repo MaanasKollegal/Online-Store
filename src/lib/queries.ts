@@ -17,7 +17,7 @@ import config from '@payload-config'
 import { getPayload, type Where } from 'payload'
 import { cache } from 'react'
 
-import type { Category, Product, SiteSetting } from '@/payload-types'
+import type { Category, Page, Product, SiteSetting } from '@/payload-types'
 
 import { DEFAULT_SORT, PRODUCTS_PER_PAGE, SORT_OPTIONS, type SortKey } from './catalog'
 
@@ -65,6 +65,42 @@ export const getCategoryBySlug = cache(async (slug: string): Promise<Category | 
     limit: 1,
   })
   return docs[0] ?? null
+})
+
+// -----------------------------------------------------------------------------
+// Info pages (Delivery, Returns, FAQ, Privacy, Terms, Contact intro)
+// -----------------------------------------------------------------------------
+// Pages have drafts, and the Local API skips access control, so every query
+// here filters for `_status: published` itself. Drafts are never shown.
+
+/** A published page by slug, or null (the page then 404s). */
+export const getPageBySlug = cache(async (slug: string): Promise<Page | null> => {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'pages',
+    where: { and: [{ slug: { equals: slug } }, { _status: { equals: 'published' } }] },
+    depth: 1,
+    limit: 1,
+  })
+  return docs[0] ?? null
+})
+
+/** Just what the footer and the sitemap need about a page. */
+export type PageLink = Pick<Page, 'id' | 'title' | 'slug' | 'footerColumn' | 'updatedAt'>
+
+/** Every published page, in footer order (sortOrder, then title). */
+export const getPublishedPages = cache(async (): Promise<PageLink[]> => {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'pages',
+    where: { _status: { equals: 'published' } },
+    sort: ['sortOrder', 'title'],
+    // `select` fetches only these columns: no rich text for a list of links.
+    select: { title: true, slug: true, footerColumn: true, updatedAt: true },
+    limit: 100,
+    pagination: false,
+  })
+  return docs as PageLink[]
 })
 
 // -----------------------------------------------------------------------------

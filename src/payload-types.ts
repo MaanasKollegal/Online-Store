@@ -74,6 +74,8 @@ export interface Config {
   collections: {
     categories: Category;
     media: Media;
+    pages: Page;
+    'contact-messages': ContactMessage;
     users: User;
     addresses: Address;
     products: Product;
@@ -89,6 +91,8 @@ export interface Config {
   collectionsSelect: {
     categories: CategoriesSelect<false> | CategoriesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
+    pages: PagesSelect<false> | PagesSelect<true>;
+    'contact-messages': ContactMessagesSelect<false> | ContactMessagesSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
     addresses: AddressesSelect<false> | AddressesSelect<true>;
     products: ProductsSelect<false> | ProductsSelect<true>;
@@ -235,6 +239,108 @@ export interface Media {
       filename?: string | null;
     };
   };
+}
+/**
+ * Info pages such as Delivery, Returns, FAQ, Privacy and Terms. Save a draft while you edit; click Publish to update the store.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "pages".
+ */
+export interface Page {
+  id: number;
+  title: string;
+  /**
+   * One or two sentences shown under the title. Also used as the description in Google results and link previews.
+   */
+  summary?: string | null;
+  /**
+   * The page text. Use headings (H2) to split it into sections. On the Contact page, the form and your contact details are added below this text automatically.
+   */
+  content?: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
+        [k: string]: unknown;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  } | null;
+  /**
+   * Optional. Shown below the page text as questions shoppers can click to open. Drag rows to reorder.
+   */
+  faqs?:
+    | {
+        question: string;
+        answer: {
+          root: {
+            type: string;
+            children: {
+              type: any;
+              version: number;
+              [k: string]: unknown;
+            }[];
+            direction: ('ltr' | 'rtl') | null;
+            format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+            indent: number;
+            version: number;
+          };
+          [k: string]: unknown;
+        };
+        id?: string | null;
+      }[]
+    | null;
+  /**
+   * When enabled, the slug will auto-generate from the title field on save and autosave.
+   */
+  generateSlug?: boolean | null;
+  /**
+   * The page address: "delivery" → yoursite.com/delivery. Changing it breaks old links.
+   */
+  slug: string;
+  footerColumn: 'help' | 'legal' | 'none';
+  /**
+   * Lower numbers come first in the footer.
+   */
+  sortOrder?: number | null;
+  /**
+   * Optional. Shown as "Last updated" under the title. Change it when you make a real change to a policy.
+   */
+  lastUpdated?: string | null;
+  /**
+   * Ticked on the starter pages. While ticked, shoppers see a notice that the text is a draft, and [PLACEHOLDERS] are highlighted. Untick once the text is yours.
+   */
+  hasPlaceholderText?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * Messages sent from the Contact page. Reply from your email app, then set the status to "Replied".
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "contact-messages".
+ */
+export interface ContactMessage {
+  id: number;
+  name: string;
+  email: string;
+  phone?: string | null;
+  topic: 'order' | 'product' | 'delivery' | 'return' | 'custom' | 'other';
+  orderNumber?: string | null;
+  message: string;
+  status: 'new' | 'replied' | 'closed';
+  /**
+   * Private notes for yourself. Never shown to the customer.
+   */
+  internalNotes?: string | null;
+  updatedAt: string;
+  createdAt: string;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -513,6 +619,14 @@ export interface PayloadLockedDocument {
         value: number | Media;
       } | null)
     | ({
+        relationTo: 'pages';
+        value: number | Page;
+      } | null)
+    | ({
+        relationTo: 'contact-messages';
+        value: number | ContactMessage;
+      } | null)
+    | ({
         relationTo: 'users';
         value: number | User;
       } | null)
@@ -645,6 +759,47 @@ export interface MediaSelect<T extends boolean = true> {
               filename?: T;
             };
       };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "pages_select".
+ */
+export interface PagesSelect<T extends boolean = true> {
+  title?: T;
+  summary?: T;
+  content?: T;
+  faqs?:
+    | T
+    | {
+        question?: T;
+        answer?: T;
+        id?: T;
+      };
+  generateSlug?: T;
+  slug?: T;
+  footerColumn?: T;
+  sortOrder?: T;
+  lastUpdated?: T;
+  hasPlaceholderText?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "contact-messages_select".
+ */
+export interface ContactMessagesSelect<T extends boolean = true> {
+  name?: T;
+  email?: T;
+  phone?: T;
+  topic?: T;
+  orderNumber?: T;
+  message?: T;
+  status?: T;
+  internalNotes?: T;
+  updatedAt?: T;
+  createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -908,6 +1063,14 @@ export interface SiteSetting {
    */
   whatsappNumber?: string | null;
   instagramUrl?: string | null;
+  /**
+   * One or two sentences that Google may show under your store name, e.g. "Handmade clothing, small-batch sauces and jewelry from [city], delivered across California." If empty, the tagline is used.
+   */
+  seoDescription?: string | null;
+  /**
+   * Shown when someone shares a link to your store on WhatsApp, iMessage, Instagram or Facebook. Landscape, ideally 1200 × 630 px. If empty, a card with your store name and colour is generated automatically.
+   */
+  shareImage?: (number | null) | Media;
   updatedAt?: string | null;
   createdAt?: string | null;
 }
@@ -928,6 +1091,8 @@ export interface SiteSettingsSelect<T extends boolean = true> {
   contactEmail?: T;
   whatsappNumber?: T;
   instagramUrl?: T;
+  seoDescription?: T;
+  shareImage?: T;
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

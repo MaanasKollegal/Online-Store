@@ -125,6 +125,34 @@ export const SiteSettings: GlobalConfig = {
             { name: 'instagramUrl', label: 'Instagram URL', type: 'text' },
           ],
         },
+        {
+          // Defaults for search engines and link previews. Individual pages
+          // (products, collections, info pages) override these with their own
+          // title, description and photo. See src/lib/seo.ts.
+          label: 'SEO & sharing',
+          fields: [
+            {
+              name: 'seoDescription',
+              label: 'Store description for search engines',
+              type: 'textarea',
+              maxLength: 300,
+              admin: {
+                description:
+                  'One or two sentences that Google may show under your store name, e.g. "Handmade clothing, small-batch sauces and jewelry from [city], delivered across California." If empty, the tagline is used.',
+              },
+            },
+            {
+              name: 'shareImage',
+              label: 'Link preview image',
+              type: 'upload',
+              relationTo: 'media',
+              admin: {
+                description:
+                  'Shown when someone shares a link to your store on WhatsApp, iMessage, Instagram or Facebook. Landscape, ideally 1200 × 630 px. If empty, a card with your store name and colour is generated automatically.',
+              },
+            },
+          ],
+        },
       ],
     },
   ],
