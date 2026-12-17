@@ -219,7 +219,8 @@ export function parseContactForm(source: ContactFormSource): ParsedContactForm {
   } else if (values.email.length > CONTACT_LIMITS.email) {
     errors.email = `That email address is too long. Please check it (${formatCount(CONTACT_LIMITS.email)} characters at most).`
   } else if (!EMAIL_PATTERN.test(values.email)) {
-    errors.email = 'That email address doesn’t look quite right. Please check it, e.g. name@example.com.'
+    errors.email =
+      'That email address doesn’t look quite right. Please check it, e.g. name@example.com.'
   }
 
   // Phone (optional)

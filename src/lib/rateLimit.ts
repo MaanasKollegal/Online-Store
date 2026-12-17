@@ -172,7 +172,11 @@ export class SlidingWindowRateLimiter {
     // more than `limit` entries (impossible via consume, but cheap to handle),
     // the one that matters is the one that brings the count below the limit.
     const freesSlot = active[active.length - this.limit]
-    return { allowed: false, remaining: 0, retryAfterMs: Math.max(0, freesSlot + this.windowMs - now) }
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterMs: Math.max(0, freesSlot + this.windowMs - now),
+    }
   }
 
   /**

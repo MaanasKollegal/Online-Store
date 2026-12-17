@@ -489,11 +489,7 @@ function SuccessPanel({
 }) {
   return (
     <div role="status" className="rounded-[10px] border border-success/30 bg-success/5 p-6">
-      <h2
-        ref={headingRef}
-        tabIndex={-1}
-        className="mb-2 text-2xl text-success"
-      >
+      <h2 ref={headingRef} tabIndex={-1} className="mb-2 text-2xl text-success">
         Message sent
       </h2>
       <p className="mb-2">
