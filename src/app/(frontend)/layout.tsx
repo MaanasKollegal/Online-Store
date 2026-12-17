@@ -3,6 +3,8 @@ import type { CSSProperties, ReactNode } from 'react'
 
 import { SiteFooter } from '@/components/SiteFooter'
 import { SiteHeader } from '@/components/SiteHeader'
+import { cartCount } from '@/lib/cart/cart'
+import { readCart } from '@/lib/cart/server'
 import { getSiteSettings, getVisibleCategories } from '@/lib/queries'
 
 import './styles.css'
@@ -30,9 +32,14 @@ export async function generateMetadata(): Promise<Metadata> {
  * (The admin panel under /admin has its own layout in app/(payload).)
  */
 export default async function StorefrontLayout({ children }: { children: ReactNode }) {
-  // Both calls are wrapped in React `cache()`, so pages that call them again
-  // during the same request don't hit the database twice.
-  const [settings, categories] = await Promise.all([getSiteSettings(), getVisibleCategories()])
+  // The two queries are wrapped in React `cache()`, so pages that call them
+  // again during the same request don't hit the database twice. `readCart()`
+  // only reads the bag cookie (no database) for the header's item count.
+  const [settings, categories, cart] = await Promise.all([
+    getSiteSettings(),
+    getVisibleCategories(),
+    readCart(),
+  ])
 
   // The accent colour from Site settings becomes a CSS variable that Tailwind's
   // `accent` colour reads (see styles.css). It is validated as #RRGGBB on save.
@@ -47,7 +54,7 @@ export default async function StorefrontLayout({ children }: { children: ReactNo
         >
           Skip to content
         </a>
-        <SiteHeader settings={settings} categories={categories} />
+        <SiteHeader settings={settings} categories={categories} cartCount={cartCount(cart)} />
         <main id="main" className="flex-1">
           {children}
         </main>
