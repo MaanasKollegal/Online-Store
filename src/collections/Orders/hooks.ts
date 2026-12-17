@@ -23,8 +23,13 @@ import { orderStatusInfo, paymentStatusInfo, releasesStock } from '@/lib/orders/
 
 type HistoryEntry = NonNullable<Order['statusHistory']>[number]
 
-/** Who made a change, for the history: the admin's email, or "Checkout" for shoppers. */
-const actor = (req: PayloadRequest): string => req.user?.email ?? 'Checkout'
+/**
+ * Who made a change, for the history: the logged-in admin's email; otherwise
+ * "Checkout" when a shopper places the order, and "System" for other changes
+ * made by code without a user (scripts such as the seed, future webhooks).
+ */
+const actor = (req: PayloadRequest, operation: 'create' | 'update'): string =>
+  req.user?.email ?? (operation === 'create' ? 'Checkout' : 'System')
 
 /**
  * The next order number: one more than the highest so far, or the
@@ -84,7 +89,7 @@ export const recordStatusHistory: CollectionBeforeChangeHook<Order> = ({
       status: data.status ?? 'pending',
       note: 'Order placed',
       changedAt: now,
-      changedBy: actor(req),
+      changedBy: actor(req, 'create'),
     })
   } else {
     if (data.status && data.status !== originalDoc?.status) {
@@ -92,7 +97,7 @@ export const recordStatusHistory: CollectionBeforeChangeHook<Order> = ({
         status: data.status,
         note: `Status: ${orderStatusInfo(originalDoc?.status).label} → ${orderStatusInfo(data.status).label}`,
         changedAt: now,
-        changedBy: actor(req),
+        changedBy: actor(req, 'update'),
       })
     }
     if (data.paymentStatus && data.paymentStatus !== originalDoc?.paymentStatus) {
@@ -100,7 +105,7 @@ export const recordStatusHistory: CollectionBeforeChangeHook<Order> = ({
         status: data.status ?? originalDoc?.status ?? 'pending',
         note: `Payment: ${paymentStatusInfo(originalDoc?.paymentStatus).label} → ${paymentStatusInfo(data.paymentStatus).label}`,
         changedAt: now,
-        changedBy: actor(req),
+        changedBy: actor(req, 'update'),
       })
     }
   }
