@@ -48,7 +48,14 @@ test.describe('Storefront', () => {
     await productLinks.first().click()
     await expect(page).toHaveURL(/\/products\//)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
-    // Phase 1: the cart is not built yet, so the button is shown disabled.
-    await expect(page.getByRole('button', { name: /add to cart|sold out/i })).toBeDisabled()
+    // In stock: "Add to bag". Sold out: a disabled "Sold out" button. Already
+    // as many in the bag as allowed: a link to the bag instead.
+    // (tests/e2e/checkout.e2e.spec.ts covers adding to the bag in detail.)
+    await expect(
+      page
+        .getByRole('button', { name: /^(Add to bag|Sold out)$/ })
+        .or(page.getByRole('link', { name: /view (your )?bag/i }))
+        .first(),
+    ).toBeVisible()
   })
 })

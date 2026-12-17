@@ -17,8 +17,13 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  /*
+   * One test file at a time. The tests write to the same SQLite file as the
+   * dev server (test logins, throwaway products, orders), and SQLite lets
+   * only one process write at once: parallel workers failed with
+   * "SQLITE_BUSY: database is locked".
+   */
+  workers: 1,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'html',
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
