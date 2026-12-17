@@ -104,6 +104,57 @@ export const getPublishedPages = cache(async (): Promise<PageLink[]> => {
 })
 
 // -----------------------------------------------------------------------------
+// Sitemap
+// -----------------------------------------------------------------------------
+// src/app/sitemap.ts also reuses getVisibleCategories() and getPublishedPages()
+// above, so the "which collections/pages are public" rules stay in one place.
+
+/**
+ * The most products the sitemap lists.
+ *
+ * Google accepts up to 50,000 URLs per sitemap file, and a home business has a
+ * few hundred products at most, so this is not a real limit: it is a safety
+ * net so one sitemap request can never load an unbounded number of rows into
+ * memory (e.g. after a bad bulk import). If the catalog ever approached it,
+ * the sitemap would be split into several files with `generateSitemaps`.
+ */
+export const SITEMAP_PRODUCT_LIMIT = 5000
+
+/** Just what the sitemap needs about a product. */
+export type SitemapProduct = Pick<Product, 'id' | 'slug' | 'updatedAt' | 'category' | 'gallery'>
+
+/**
+ * Every product a shopper may see (the visibility rule), newest change first,
+ * with only the columns the sitemap uses.
+ *
+ * Kept light on purpose, because crawlers fetch the sitemap often:
+ * - `select` loads only these fields: no descriptions, prices or stock.
+ * - `depth: 1` populates the gallery images (their URLs go into the image
+ *   sitemap) and the collection; `populate` then limits those related
+ *   documents to the few fields needed (`filename` is required for Payload to
+ *   compute an upload's `url`).
+ * - `pagination: false` skips the extra COUNT(*) query that paginated results
+ *   need; `limit` still caps the number of rows.
+ */
+export const getSitemapProducts = async (): Promise<SitemapProduct[]> => {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'products',
+    where: visibleProductsWhere(),
+    select: { slug: true, updatedAt: true, category: true, gallery: true },
+    depth: 1,
+    populate: {
+      media: { alt: true, url: true, filename: true, sizes: { large: { url: true } } },
+      categories: { slug: true },
+    },
+    sort: '-updatedAt',
+    limit: SITEMAP_PRODUCT_LIMIT,
+    pagination: false,
+  })
+  return docs as SitemapProduct[]
+}
+
+// -----------------------------------------------------------------------------
 // Products
 // -----------------------------------------------------------------------------
 

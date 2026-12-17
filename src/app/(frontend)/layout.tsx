@@ -4,6 +4,13 @@ import type { CSSProperties, ReactNode } from 'react'
 import { SiteFooter } from '@/components/SiteFooter'
 import { SiteHeader } from '@/components/SiteHeader'
 import { getSiteSettings, getVisibleCategories } from '@/lib/queries'
+import {
+  allowIndexing,
+  defaultDescription,
+  defaultShareImage,
+  NO_INDEXING_ROBOTS,
+  siteUrl,
+} from '@/lib/seo'
 
 import './styles.css'
 
@@ -15,13 +22,53 @@ import './styles.css'
  */
 export const dynamic = 'force-dynamic'
 
-/** <title>/<meta> defaults; pages override `title`, which fills the "%s" in the template. */
+/**
+ * Store-wide <head> defaults for every storefront page.
+ *
+ * Pages refine these with `pageMetadata()` (src/lib/seo.ts), which also
+ * returns complete `openGraph`/`twitter` objects: Next.js merges layout and
+ * page metadata shallowly, so a page that sets `openGraph` replaces this one
+ * entirely. The defaults below matter for pages that set no metadata of
+ * their own (e.g. the 404 page) and for fields pages don't set
+ * (`metadataBase`, the title template, `applicationName`).
+ *
+ * Deliberately NOT set here: `alternates.canonical`. Pages inherit layout
+ * fields they don't override, so a canonical URL here would tell Google that
+ * every page without its own is a duplicate of the home page.
+ */
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings()
+  const description = defaultDescription(settings)
+  const shareImage = defaultShareImage(settings)
+
   return {
-    metadataBase: new URL(process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000'),
+    // Lets metadata URLs be written as paths ("/products/x"); Next.js turns
+    // them into absolute URLs on the store's domain, which link previews need.
+    metadataBase: new URL(`${siteUrl()}/`),
+    // Pages set `title: 'About'`; the template turns it into "About · Store".
+    // The home page sets no title and gets the plain store name (`default`).
     title: { default: settings.storeName, template: `%s · ${settings.storeName}` },
-    description: settings.tagline ?? undefined,
+    description,
+    // Name shown by browsers and phones when the site is saved to the home screen.
+    applicationName: settings.storeName,
+    // Link preview defaults (WhatsApp, iMessage, Facebook, Instagram, X).
+    openGraph: {
+      type: 'website',
+      siteName: settings.storeName,
+      locale: 'en_US',
+      title: settings.storeName,
+      description,
+      images: [shareImage],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: settings.storeName,
+      description,
+      images: [shareImage.url],
+    },
+    // Test/staging server (ALLOW_SEARCH_INDEXING=false): "noindex, nofollow"
+    // on every page, in addition to the Disallow in robots.txt.
+    ...(allowIndexing() ? {} : { robots: { ...NO_INDEXING_ROBOTS } }),
   }
 }
 

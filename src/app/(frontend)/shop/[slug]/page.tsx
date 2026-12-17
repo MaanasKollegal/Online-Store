@@ -2,11 +2,15 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { JsonLd } from '@/components/JsonLd'
 import { Pagination } from '@/components/Pagination'
 import { ProductGrid } from '@/components/ProductGrid'
 import { SortSelect } from '@/components/SortSelect'
 import { parsePage, parseSort } from '@/lib/catalog'
-import { getCategoryBySlug, getProducts } from '@/lib/queries'
+import { asMedia } from '@/lib/media'
+import { getCategoryBySlug, getProducts, getSiteSettings } from '@/lib/queries'
+import { mediaShareImage, pageMetadata } from '@/lib/seo'
+import { breadcrumbJsonLd } from '@/lib/structuredData'
 
 /**
  * Next.js 16 passes route params and the query string as Promises: they must
@@ -17,11 +21,35 @@ type Props = {
   searchParams: Promise<{ sort?: string; page?: string }>
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { slug } = await params
-  const category = await getCategoryBySlug(slug) // cached: the page reuses this result
+/**
+ * Title, description, canonical URL and link preview for a collection.
+ *
+ * Canonical URL: `?sort=` only reorders the same products, so every sort
+ * order points Google at the unsorted URL (one page in the index, not four).
+ * `?page=2` and beyond list *different* products, so each later page is its
+ * own canonical URL (Google's advice for paginated lists); page 1 never
+ * carries `?page=1`.
+ */
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+  const [{ slug }, query] = await Promise.all([params, searchParams])
+  const [category, settings] = await Promise.all([
+    getCategoryBySlug(slug), // cached: the page reuses this result
+    getSiteSettings(),
+  ])
   if (!category) return {}
-  return { title: category.title, description: category.tagline ?? undefined }
+
+  const page = parsePage(query.page)
+  const basePath = `/shop/${category.slug}`
+  const cover = mediaShareImage(asMedia(category.image))
+
+  return pageMetadata(settings, {
+    // "Clothing – Page 2" so later pages don't all share one title in results.
+    title: page > 1 ? `${category.title} – Page ${page}` : category.title,
+    description: category.tagline || category.description,
+    path: page > 1 ? `${basePath}?page=${page}` : basePath,
+    // The collection's cover photo, else the store-wide share image.
+    images: cover ? [cover] : undefined,
+  })
 }
 
 /**
@@ -40,6 +68,13 @@ export default async function CollectionPage({ params, searchParams }: Props) {
 
   return (
     <div className="container-page py-10 sm:py-14">
+      {/* Breadcrumb trail for Google, matching the visible one below (src/lib/structuredData.ts). */}
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: 'Home', path: '/' },
+          { name: category.title, path: `/shop/${category.slug}` },
+        ])}
+      />
       <nav aria-label="Breadcrumb" className="mb-4 text-sm text-muted">
         <Link href="/">Home</Link> <span aria-hidden="true">/</span> <span>{category.title}</span>
       </nav>
