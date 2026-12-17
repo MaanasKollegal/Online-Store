@@ -70,7 +70,12 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
       return {
         ...field,
         access: locked,
-        admin: { ...field.admin, initCollapsed: false, readOnly: true },
+        admin: {
+          ...field.admin,
+          initCollapsed: false,
+          readOnly: true,
+          components: { RowLabel: '/components/admin/OrderItemRowLabel#OrderItemRowLabel' },
+        },
         labels: { singular: 'Item', plural: 'Items' },
         fields: [
           ...field.fields.map((f) =>
@@ -99,11 +104,12 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
       return {
         ...field,
         defaultValue: DEFAULT_ORDER_STATUS,
-        required: true, // no "clear" button: an order always has a status
+        required: true, // an order always has a status
         index: true,
         options: ORDER_STATUSES.map(({ value, label }) => ({ value, label })),
         admin: {
           ...field.admin,
+          isClearable: false, // no "×" button in the admin
           description:
             'Customers see this on their order page. Cancelling puts the items back in stock.',
         },
@@ -304,10 +310,11 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
               access: locked,
               admin: {
                 readOnly: true,
-                initCollapsed: false,
+                // Collapsed rows still read "date · note (by)" (HistoryRowLabel).
+                initCollapsed: true,
                 description:
                   'Filled in automatically whenever the status or payment status changes.',
-                components: { RowLabel: undefined },
+                components: { RowLabel: '/components/admin/HistoryRowLabel#HistoryRowLabel' },
               },
               fields: [
                 {
@@ -403,6 +410,7 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
         options: PAYMENT_STATUSES.map(({ value, label }) => ({ value, label })),
         admin: {
           position: 'sidebar',
+          isClearable: false,
           description: 'Mark as paid once you have received the money.',
         },
       },

@@ -73,6 +73,7 @@ export const DeliveryMethods: CollectionConfig = {
       defaultValue: 'shipping',
       options: DELIVERY_TYPES.map(({ value, label }) => ({ value, label })),
       admin: {
+        isClearable: false,
         description:
           'Shipping and local drop-off ask for an address; pickup does not. Each type has its own rules below.',
       },
