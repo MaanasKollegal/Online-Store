@@ -4,10 +4,9 @@
  */
 import { expect, test, type Page } from '@playwright/test'
 
+import { BASE } from '../helpers/baseURL'
 import { login } from '../helpers/login'
 import { cleanupTestUser, seedTestUser, testUser } from '../helpers/seedUser'
-
-const BASE = 'http://localhost:3000'
 
 test.describe('Admin panel', () => {
   let page: Page

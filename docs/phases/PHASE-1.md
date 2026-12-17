@@ -93,7 +93,7 @@ Windows yet: the first run on the store laptop is the real test.
 
 ## Known limitations
 
-Listed in [ARCHITECTURE.md → Known limitations](../ARCHITECTURE.md#known-limitations-phase-1).
+Listed in [ARCHITECTURE.md → Known limitations](../ARCHITECTURE.md#known-limitations).
 The main ones: no cart yet, search is substring-only, and products in hidden
 collections can still be read through the REST API.
 

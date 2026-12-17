@@ -1,8 +1,10 @@
 /**
- * Fill an empty store with sample collections, products and photos.
+ * Fill an empty store with sample collections, products, photos, delivery
+ * options and a few orders.
  *
  *   npm run seed          adds sample data; refuses if the catalog isn't empty
- *   npm run seed:reset    DELETES every product, collection and photo first
+ *   npm run seed:reset    DELETES every order, delivery option, product,
+ *                         collection and photo first
  *
  * Runs through `payload run`, which loads .env and this project's
  * payload.config.ts, then executes this file with the Local API. No web server
@@ -11,10 +13,25 @@
  * Optional: set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD in .env to also create
  * an admin login. Otherwise create the first account at /admin.
  */
+import { randomUUID } from 'node:crypto'
+
 import config from '@payload-config'
 import { getPayload, type Payload } from 'payload'
 
-import { categories, products, siteSettings } from './data'
+import type { DeliveryMethod, Order, User } from '@/payload-types'
+import { loadPricedCart } from '@/lib/cart/load'
+import { deliveryFee } from '@/lib/delivery'
+import { calculateTax, placeOrder } from '@/lib/orders/placeOrder'
+
+import {
+  categories,
+  checkoutSettings,
+  deliveryMethods,
+  products,
+  sampleOrders,
+  siteSettings,
+  type SampleOrder,
+} from './data'
 import { placeholderPhoto, type Motif } from './images'
 
 const RESET = process.env.SEED_RESET === 'true'
@@ -42,7 +59,12 @@ const slugify = (value: string) =>
     .replace(/(^-|-$)/g, '')
 
 async function deleteCatalog(payload: Payload) {
-  // Order matters: products point at collections and photos, so they go first.
+  // Order matters: orders point at products and delivery options, and
+  // products point at collections and photos, so each goes before what it
+  // points at. (Deleting orders does not touch stock; the products are
+  // deleted next anyway.)
+  await payload.delete({ collection: 'orders', where: { id: { exists: true } } })
+  await payload.delete({ collection: 'delivery-methods', where: { id: { exists: true } } })
   // `trash: true` also removes products sitting in the admin's Trash.
   await payload.delete({ collection: 'products', where: { id: { exists: true } }, trash: true })
   await payload.delete({ collection: 'categories', where: { id: { exists: true } } })
@@ -88,7 +110,9 @@ async function seed() {
     process.exit(1)
   }
   if (hasCatalog) {
-    payload.logger.warn('SEED_RESET: deleting all products, collections and photos...')
+    payload.logger.warn(
+      'SEED_RESET: deleting all orders, delivery options, products, collections and photos...',
+    )
     await deleteCatalog(payload)
   }
 
@@ -119,6 +143,7 @@ async function seed() {
   }
 
   // ---- Products, each with 1-2 photos ----
+  const productIds = new Map<string, number>() // title → id, for the sample orders
   for (const product of products) {
     const gallery = []
     for (const [index, photo] of product.photos.entries()) {
@@ -136,7 +161,7 @@ async function seed() {
     if (!categoryId)
       throw new Error(`Unknown collection "${product.category}" for ${product.title}`)
 
-    await payload.create({
+    const created = await payload.create({
       collection: 'products',
       data: {
         // Products have drafts enabled: `_status` decides whether shoppers can see it.
@@ -154,16 +179,119 @@ async function seed() {
         gallery,
       },
     })
+    productIds.set(product.title, created.id)
   }
 
   // ---- Site settings (store name, home page text, contact details) ----
   await payload.updateGlobal({ slug: 'site-settings', data: siteSettings })
 
+  // ---- Delivery options and checkout settings (Phase 2) ----
+  const methods = new Map<string, DeliveryMethod>()
+  for (const method of deliveryMethods) {
+    methods.set(method.name, await payload.create({ collection: 'delivery-methods', data: method }))
+  }
+  await payload.updateGlobal({ slug: 'checkout-settings', data: checkoutSettings })
+
+  // ---- Sample orders ----
+  for (const sample of sampleOrders) {
+    await placeSampleOrder(payload, sample, productIds, methods)
+  }
+
   const published = products.filter((p) => !p.draft).length
   payload.logger.info(
-    `Done: ${categories.length} collections, ${published} published products and ${products.length - published} draft. ` +
+    `Done: ${categories.length} collections, ${published} published products and ${products.length - published} draft, ` +
+      `${deliveryMethods.length} delivery options and ${sampleOrders.length} sample orders. ` +
       'Start the site with `npm run dev` and open http://localhost:3000',
   )
+}
+
+/**
+ * Place one sample order through the real checkout code, then move it along
+ * (paid, preparing, shipped, cancelled) the way the owner would in the admin.
+ *
+ * placeOrder() refuses an order whose total differs from the one the shopper
+ * saw (`expectedTotal`), so we compute that total first with the same pricing
+ * functions the checkout page uses.
+ */
+async function placeSampleOrder(
+  payload: Payload,
+  sample: SampleOrder,
+  productIds: Map<string, number>,
+  methods: Map<string, DeliveryMethod>,
+) {
+  const method = methods.get(sample.delivery)
+  if (!method) throw new Error(`Unknown delivery option "${sample.delivery}" in a sample order`)
+
+  const cart = sample.items.map(({ title, quantity }) => {
+    const productId = productIds.get(title)
+    if (!productId) throw new Error(`Unknown product "${title}" in a sample order`)
+    return { productId, quantity }
+  })
+
+  const priced = await loadPricedCart(payload, cart, {
+    maxQuantityPerItem: checkoutSettings.maxQuantityPerItem,
+  })
+  const fee = deliveryFee(method, priced.subtotal)
+  const expectedTotal =
+    priced.subtotal + fee + calculateTax({ subtotal: priced.subtotal, deliveryFee: fee })
+
+  const result = await placeOrder(payload, {
+    cart,
+    form: {
+      email: sample.customer.email,
+      name: sample.customer.name,
+      phone: sample.customer.phone,
+      note: sample.customer.note,
+      deliveryMethod: method.id,
+      ...sample.address,
+      expectedTotal,
+      checkoutId: randomUUID(),
+    },
+  })
+  if (!result.ok) {
+    throw new Error(`Sample order for ${sample.customer.name} failed: ${result.message}`)
+  }
+
+  // Later changes are recorded in the order's history as made by the seeded
+  // admin, if there is one (otherwise as "System").
+  const admin = await findAdmin(payload)
+  const update = (data: Partial<Order>) =>
+    payload.update({ collection: 'orders', id: result.order.id, data, user: admin ?? undefined })
+
+  switch (sample.stage) {
+    case 'new':
+      break
+    case 'preparing':
+      await update({ paymentStatus: 'paid' })
+      await update({ status: 'processing' })
+      break
+    case 'shipped':
+      await update({ paymentStatus: 'paid' })
+      await update({ status: 'processing' })
+      await update({
+        status: 'shipped',
+        // Made-up tracking number; USPS's tracking page accepts any number in the URL.
+        trackingNumber: '9400 1000 0000 0000 0000 00',
+        trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400100000000000000000',
+      })
+      break
+    case 'cancelled':
+      // Cancelling puts the items back in stock (see Orders/hooks.ts).
+      await update({ status: 'cancelled', internalNotes: 'Customer asked to cancel by text.' })
+      break
+  }
+}
+
+/** The first admin account, if any (seeded via SEED_ADMIN_EMAIL or created at /admin). */
+async function findAdmin(payload: Payload): Promise<User | null> {
+  const { docs } = await payload.find({
+    collection: 'users',
+    where: { roles: { contains: 'admin' } },
+    limit: 1,
+    depth: 0,
+    pagination: false,
+  })
+  return docs[0] ?? null
 }
 
 // Top-level await matters: `payload run` imports this file, waits for the

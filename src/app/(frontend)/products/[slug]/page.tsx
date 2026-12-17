@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { AddToCart } from '@/components/cart/AddToCart'
 import { Price } from '@/components/Price'
 import { ProductGallery } from '@/components/ProductGallery'
 import { ProductGrid } from '@/components/ProductGrid'
@@ -87,21 +88,17 @@ export default async function ProductPage({ params }: Props) {
             <p className="mt-5 text-lg text-muted">{product.shortDescription}</p>
           )}
 
-          <div className="mt-6 flex flex-wrap gap-3">
-            {/*
-              Phase 2 replaces this with a working "Add to cart" button (a Client
-              Component using the ecommerce plugin's cart hooks). It is shown,
-              disabled, so the page layout is final.
-            */}
-            <button
-              type="button"
-              className="btn"
-              disabled
-              title="The cart arrives in the next phase"
-            >
-              {soldOut ? 'Sold out' : 'Add to cart (coming soon)'}
-            </button>
-            {whatsapp && (
+          {/*
+            Buying area: quantity picker + "Add to bag" (or "Sold out"). A
+            Server Component that reads the bag and Checkout settings, then
+            renders the interactive form; see src/components/cart/AddToCart.tsx.
+          */}
+          <div className="mt-6">
+            <AddToCart product={product} soldOut={soldOut} />
+          </div>
+
+          {whatsapp && (
+            <div className="mt-2">
               <a
                 className="btn btn-outline"
                 href={whatsapp}
@@ -110,8 +107,8 @@ export default async function ProductPage({ params }: Props) {
               >
                 Ask on WhatsApp
               </a>
-            )}
-          </div>
+            </div>
+          )}
 
           {product.description && (
             <section className="mt-10 border-t border-line pt-6" aria-labelledby="details-heading">

@@ -7,10 +7,12 @@
  */
 
 /**
+ * Customers see this on their order page. Cancelling puts the items back in stock.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "OrderStatus".
  */
-export type OrderStatus = ('processing' | 'completed' | 'cancelled' | 'refunded') | null;
+export type OrderStatus = 'pending' | 'processing' | 'ready' | 'shipped' | 'completed' | 'cancelled' | 'refunded';
 /**
  * Supported timezones in IANA format.
  *
@@ -75,6 +77,7 @@ export interface Config {
     categories: Category;
     media: Media;
     users: User;
+    'delivery-methods': DeliveryMethod;
     addresses: Address;
     products: Product;
     carts: Cart;
@@ -90,6 +93,7 @@ export interface Config {
     categories: CategoriesSelect<false> | CategoriesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
+    'delivery-methods': DeliveryMethodsSelect<false> | DeliveryMethodsSelect<true>;
     addresses: AddressesSelect<false> | AddressesSelect<true>;
     products: ProductsSelect<false> | ProductsSelect<true>;
     carts: CartsSelect<false> | CartsSelect<true>;
@@ -106,9 +110,11 @@ export interface Config {
   fallbackLocale: null;
   globals: {
     'site-settings': SiteSetting;
+    'checkout-settings': CheckoutSetting;
   };
   globalsSelect: {
     'site-settings': SiteSettingsSelect<false> | SiteSettingsSelect<true>;
+    'checkout-settings': CheckoutSettingsSelect<false> | CheckoutSettingsSelect<true>;
   };
   locale: null;
   widgets: {
@@ -268,62 +274,187 @@ export interface User {
   collection: 'users';
 }
 /**
+ * Ways customers can receive their order, shown at checkout. Untick "Active" to hide one without deleting it.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "delivery-methods".
+ */
+export interface DeliveryMethod {
+  id: number;
+  /**
+   * Shown to customers, e.g. "California shipping" or "Local drop-off".
+   */
+  name: string;
+  /**
+   * Shipping and local drop-off ask for an address; pickup does not. Each type has its own rules below.
+   */
+  type: 'shipping' | 'local_delivery' | 'pickup';
+  /**
+   * One or two lines under the name at checkout, e.g. "Tracked USPS Priority Mail."
+   */
+  description?: string | null;
+  /**
+   * Shown next to the price, e.g. "2–4 business days" or "Within 48 hours".
+   */
+  estimate?: string | null;
+  /**
+   * 0 for free.
+   */
+  fee: number;
+  /**
+   * Optional. Orders whose items total at least this much pay no fee.
+   */
+  freeOver?: number | null;
+  /**
+   * Optional. Hidden at checkout until the items total at least this much.
+   */
+  minimumOrder?: number | null;
+  /**
+   * Customers with an address in another state will not see this option. Leave empty to allow every US state.
+   */
+  allowedStates?:
+    | (
+        | 'AL'
+        | 'AK'
+        | 'AZ'
+        | 'AR'
+        | 'CA'
+        | 'CO'
+        | 'CT'
+        | 'DE'
+        | 'DC'
+        | 'FL'
+        | 'GA'
+        | 'HI'
+        | 'ID'
+        | 'IL'
+        | 'IN'
+        | 'IA'
+        | 'KS'
+        | 'KY'
+        | 'LA'
+        | 'ME'
+        | 'MD'
+        | 'MA'
+        | 'MI'
+        | 'MN'
+        | 'MS'
+        | 'MO'
+        | 'MT'
+        | 'NE'
+        | 'NV'
+        | 'NH'
+        | 'NJ'
+        | 'NM'
+        | 'NY'
+        | 'NC'
+        | 'ND'
+        | 'OH'
+        | 'OK'
+        | 'OR'
+        | 'PA'
+        | 'RI'
+        | 'SC'
+        | 'SD'
+        | 'TN'
+        | 'TX'
+        | 'UT'
+        | 'VT'
+        | 'VA'
+        | 'WA'
+        | 'WV'
+        | 'WI'
+        | 'WY'
+      )[]
+    | null;
+  /**
+   * ZIP codes you drop off in, separated by commas or new lines. End with * to match a prefix (940* matches 94010–94099). Leave empty to accept any address in the states above.
+   */
+  allowedZipCodes?: string | null;
+  /**
+   * Where and when to collect. Shown on the order confirmation page only, never before ordering.
+   */
+  pickupInstructions?: string | null;
+  /**
+   * Offered at checkout.
+   */
+  active?: boolean | null;
+  /**
+   * Lower numbers are listed first.
+   */
+  sortOrder?: number | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "addresses".
  */
 export interface Address {
   id: number;
   customer?: (number | null) | User;
-  title?: string | null;
   firstName?: string | null;
   lastName?: string | null;
-  company?: string | null;
   addressLine1?: string | null;
   addressLine2?: string | null;
   city?: string | null;
-  state?: string | null;
+  state?:
+    | (
+        | 'AL'
+        | 'AK'
+        | 'AZ'
+        | 'AR'
+        | 'CA'
+        | 'CO'
+        | 'CT'
+        | 'DE'
+        | 'DC'
+        | 'FL'
+        | 'GA'
+        | 'HI'
+        | 'ID'
+        | 'IL'
+        | 'IN'
+        | 'IA'
+        | 'KS'
+        | 'KY'
+        | 'LA'
+        | 'ME'
+        | 'MD'
+        | 'MA'
+        | 'MI'
+        | 'MN'
+        | 'MS'
+        | 'MO'
+        | 'MT'
+        | 'NE'
+        | 'NV'
+        | 'NH'
+        | 'NJ'
+        | 'NM'
+        | 'NY'
+        | 'NC'
+        | 'ND'
+        | 'OH'
+        | 'OK'
+        | 'OR'
+        | 'PA'
+        | 'RI'
+        | 'SC'
+        | 'SD'
+        | 'TN'
+        | 'TX'
+        | 'UT'
+        | 'VT'
+        | 'VA'
+        | 'WA'
+        | 'WV'
+        | 'WI'
+        | 'WY'
+      )
+    | null;
   postalCode?: string | null;
-  country:
-    | 'US'
-    | 'GB'
-    | 'CA'
-    | 'AU'
-    | 'AT'
-    | 'BE'
-    | 'BR'
-    | 'BG'
-    | 'CY'
-    | 'CZ'
-    | 'DK'
-    | 'EE'
-    | 'FI'
-    | 'FR'
-    | 'DE'
-    | 'GR'
-    | 'HK'
-    | 'HU'
-    | 'IN'
-    | 'IE'
-    | 'IT'
-    | 'JP'
-    | 'LV'
-    | 'LT'
-    | 'LU'
-    | 'MY'
-    | 'MT'
-    | 'MX'
-    | 'NL'
-    | 'NZ'
-    | 'NO'
-    | 'PL'
-    | 'PT'
-    | 'RO'
-    | 'SG'
-    | 'SK'
-    | 'SI'
-    | 'ES'
-    | 'SE'
-    | 'CH';
+  country: 'US';
   phone?: string | null;
   updatedAt: string;
   createdAt: string;
@@ -410,37 +541,156 @@ export interface Cart {
   createdAt: string;
 }
 /**
+ * Orders placed in the shop, newest first. Open one to update its status, payment or tracking.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "orders".
  */
 export interface Order {
   id: number;
+  orderNumber: number;
   items?:
     | {
         product?: (number | null) | Product;
         quantity: number;
+        title?: string | null;
+        unitPrice?: number | null;
+        lineTotal?: number | null;
         id?: string | null;
       }[]
     | null;
+  subtotal?: number | null;
+  deliveryFee?: number | null;
+  /**
+   * Not charged yet (see docs/phases/PHASE-2.md).
+   */
+  tax?: number | null;
+  customerNote?: string | null;
+  customerName: string;
+  /**
+   * US number, digits only.
+   */
+  customerPhone?: string | null;
+  /**
+   * Copied from the delivery option when the order was placed. Editing the option later does not change this order.
+   */
+  delivery?: {
+    method?: (number | null) | DeliveryMethod;
+    name?: string | null;
+    type?: ('shipping' | 'local_delivery' | 'pickup') | null;
+    estimate?: string | null;
+    pickupInstructions?: string | null;
+  };
   shippingAddress?: {
-    title?: string | null;
     firstName?: string | null;
     lastName?: string | null;
-    company?: string | null;
     addressLine1?: string | null;
     addressLine2?: string | null;
     city?: string | null;
-    state?: string | null;
+    state?:
+      | (
+          | 'AL'
+          | 'AK'
+          | 'AZ'
+          | 'AR'
+          | 'CA'
+          | 'CO'
+          | 'CT'
+          | 'DE'
+          | 'DC'
+          | 'FL'
+          | 'GA'
+          | 'HI'
+          | 'ID'
+          | 'IL'
+          | 'IN'
+          | 'IA'
+          | 'KS'
+          | 'KY'
+          | 'LA'
+          | 'ME'
+          | 'MD'
+          | 'MA'
+          | 'MI'
+          | 'MN'
+          | 'MS'
+          | 'MO'
+          | 'MT'
+          | 'NE'
+          | 'NV'
+          | 'NH'
+          | 'NJ'
+          | 'NM'
+          | 'NY'
+          | 'NC'
+          | 'ND'
+          | 'OH'
+          | 'OK'
+          | 'OR'
+          | 'PA'
+          | 'RI'
+          | 'SC'
+          | 'SD'
+          | 'TN'
+          | 'TX'
+          | 'UT'
+          | 'VT'
+          | 'VA'
+          | 'WA'
+          | 'WV'
+          | 'WI'
+          | 'WY'
+        )
+      | null;
     postalCode?: string | null;
+    /**
+     * This store delivers within the United States only.
+     */
     country?: string | null;
     phone?: string | null;
   };
+  /**
+   * For shipped orders. Shown to the customer.
+   */
+  trackingNumber?: string | null;
+  /**
+   * The carrier's tracking page. Shown to the customer.
+   */
+  trackingUrl?: string | null;
+  /**
+   * Only visible here, never to the customer.
+   */
+  internalNotes?: string | null;
+  /**
+   * Filled in automatically whenever the status or payment status changes.
+   */
+  statusHistory?:
+    | {
+        changedAt?: string | null;
+        changedBy?: string | null;
+        status?: ('pending' | 'processing' | 'ready' | 'shipped' | 'completed' | 'cancelled' | 'refunded') | null;
+        note?: string | null;
+        id?: string | null;
+      }[]
+    | null;
   customer?: (number | null) | User;
-  customerEmail?: string | null;
+  customerEmail: string;
   transactions?: (number | Transaction)[] | null;
-  status?: OrderStatus;
+  status: OrderStatus;
   amount?: number | null;
   currency?: 'USD' | null;
+  /**
+   * Mark as paid once you have received the money.
+   */
+  paymentStatus: 'unpaid' | 'paid' | 'refunded';
+  paymentMethod: 'manual' | 'stripe';
+  paidAt?: string | null;
+  /**
+   * Set by the checkout. Cleared when a cancel or refund puts the items back.
+   */
+  stockReserved?: boolean | null;
+  checkoutId?: string | null;
+  accessToken: string;
   updatedAt: string;
   createdAt: string;
 }
@@ -458,15 +708,70 @@ export interface Transaction {
       }[]
     | null;
   billingAddress?: {
-    title?: string | null;
     firstName?: string | null;
     lastName?: string | null;
-    company?: string | null;
     addressLine1?: string | null;
     addressLine2?: string | null;
     city?: string | null;
-    state?: string | null;
+    state?:
+      | (
+          | 'AL'
+          | 'AK'
+          | 'AZ'
+          | 'AR'
+          | 'CA'
+          | 'CO'
+          | 'CT'
+          | 'DE'
+          | 'DC'
+          | 'FL'
+          | 'GA'
+          | 'HI'
+          | 'ID'
+          | 'IL'
+          | 'IN'
+          | 'IA'
+          | 'KS'
+          | 'KY'
+          | 'LA'
+          | 'ME'
+          | 'MD'
+          | 'MA'
+          | 'MI'
+          | 'MN'
+          | 'MS'
+          | 'MO'
+          | 'MT'
+          | 'NE'
+          | 'NV'
+          | 'NH'
+          | 'NJ'
+          | 'NM'
+          | 'NY'
+          | 'NC'
+          | 'ND'
+          | 'OH'
+          | 'OK'
+          | 'OR'
+          | 'PA'
+          | 'RI'
+          | 'SC'
+          | 'SD'
+          | 'TN'
+          | 'TX'
+          | 'UT'
+          | 'VT'
+          | 'VA'
+          | 'WA'
+          | 'WV'
+          | 'WI'
+          | 'WY'
+        )
+      | null;
     postalCode?: string | null;
+    /**
+     * This store delivers within the United States only.
+     */
     country?: string | null;
     phone?: string | null;
   };
@@ -515,6 +820,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'users';
         value: number | User;
+      } | null)
+    | ({
+        relationTo: 'delivery-methods';
+        value: number | DeliveryMethod;
       } | null)
     | ({
         relationTo: 'addresses';
@@ -673,14 +982,32 @@ export interface UsersSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "delivery-methods_select".
+ */
+export interface DeliveryMethodsSelect<T extends boolean = true> {
+  name?: T;
+  type?: T;
+  description?: T;
+  estimate?: T;
+  fee?: T;
+  freeOver?: T;
+  minimumOrder?: T;
+  allowedStates?: T;
+  allowedZipCodes?: T;
+  pickupInstructions?: T;
+  active?: T;
+  sortOrder?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "addresses_select".
  */
 export interface AddressesSelect<T extends boolean = true> {
   customer?: T;
-  title?: T;
   firstName?: T;
   lastName?: T;
-  company?: T;
   addressLine1?: T;
   addressLine2?: T;
   city?: T;
@@ -744,20 +1071,37 @@ export interface CartsSelect<T extends boolean = true> {
  * via the `definition` "orders_select".
  */
 export interface OrdersSelect<T extends boolean = true> {
+  orderNumber?: T;
   items?:
     | T
     | {
         product?: T;
         quantity?: T;
+        title?: T;
+        unitPrice?: T;
+        lineTotal?: T;
         id?: T;
+      };
+  subtotal?: T;
+  deliveryFee?: T;
+  tax?: T;
+  customerNote?: T;
+  customerName?: T;
+  customerPhone?: T;
+  delivery?:
+    | T
+    | {
+        method?: T;
+        name?: T;
+        type?: T;
+        estimate?: T;
+        pickupInstructions?: T;
       };
   shippingAddress?:
     | T
     | {
-        title?: T;
         firstName?: T;
         lastName?: T;
-        company?: T;
         addressLine1?: T;
         addressLine2?: T;
         city?: T;
@@ -766,12 +1110,30 @@ export interface OrdersSelect<T extends boolean = true> {
         country?: T;
         phone?: T;
       };
+  trackingNumber?: T;
+  trackingUrl?: T;
+  internalNotes?: T;
+  statusHistory?:
+    | T
+    | {
+        changedAt?: T;
+        changedBy?: T;
+        status?: T;
+        note?: T;
+        id?: T;
+      };
   customer?: T;
   customerEmail?: T;
   transactions?: T;
   status?: T;
   amount?: T;
   currency?: T;
+  paymentStatus?: T;
+  paymentMethod?: T;
+  paidAt?: T;
+  stockReserved?: T;
+  checkoutId?: T;
+  accessToken?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -790,10 +1152,8 @@ export interface TransactionsSelect<T extends boolean = true> {
   billingAddress?:
     | T
     | {
-        title?: T;
         firstName?: T;
         lastName?: T;
-        company?: T;
         addressLine1?: T;
         addressLine2?: T;
         city?: T;
@@ -912,6 +1272,37 @@ export interface SiteSetting {
   createdAt?: string | null;
 }
 /**
+ * Rules for taking orders. Delivery prices are set under Delivery options.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "checkout-settings".
+ */
+export interface CheckoutSetting {
+  id: number;
+  /**
+   * Untick to pause new orders (e.g. while travelling). Shoppers can still browse and fill their bag.
+   */
+  acceptingOrders?: boolean | null;
+  /**
+   * Shown on the bag and checkout pages while orders are paused.
+   */
+  pausedMessage?: string | null;
+  /**
+   * How customers pay until card payments are switched on. Shown at checkout and on the order confirmation.
+   */
+  paymentInstructions: string;
+  /**
+   * Caps how many of a single product one order can include (stock limits still apply).
+   */
+  maxQuantityPerItem: number;
+  /**
+   * Number given to the very first order; later orders count up from the highest existing number.
+   */
+  firstOrderNumber: number;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "site-settings_select".
  */
@@ -928,6 +1319,20 @@ export interface SiteSettingsSelect<T extends boolean = true> {
   contactEmail?: T;
   whatsappNumber?: T;
   instagramUrl?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "checkout-settings_select".
+ */
+export interface CheckoutSettingsSelect<T extends boolean = true> {
+  acceptingOrders?: T;
+  pausedMessage?: T;
+  paymentInstructions?: T;
+  maxQuantityPerItem?: T;
+  firstOrderNumber?: T;
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

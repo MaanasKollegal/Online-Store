@@ -4,15 +4,18 @@ import Link from 'next/link'
 import type { Category, SiteSetting } from '@/payload-types'
 import { asMedia, mediaUrl } from '@/lib/media'
 
+import { CartButton } from './cart/CartButton'
 import { NavLink } from './NavLink'
 
 type Props = {
   settings: SiteSetting
   categories: Category[]
+  /** Items in the visitor's bag (read from the bag cookie by the layout). */
+  cartCount: number
 }
 
-/** Announcement bar, logo, search box and the collections menu. */
-export function SiteHeader({ settings, categories }: Props) {
+/** Announcement bar, logo, search box, bag button and the collections menu. */
+export function SiteHeader({ settings, categories, cartCount }: Props) {
   const logo = asMedia(settings.logo)
 
   return (
@@ -23,8 +26,13 @@ export function SiteHeader({ settings, categories }: Props) {
         </div>
       )}
       <header className="border-b border-line bg-surface">
-        <div className="container-page flex flex-wrap items-center justify-between gap-4 py-4">
-          <Link href="/" className="no-underline" aria-label={`${settings.storeName} home`}>
+        {/*
+          Top row. Desktop: logo on the left, then search and bag on the right.
+          Phones: logo and bag share the first line and the search box wraps to
+          a full-width second line (the `order-*` classes swap their order).
+        */}
+        <div className="container-page flex flex-wrap items-center gap-4 py-4">
+          <Link href="/" className="mr-auto no-underline" aria-label={`${settings.storeName} home`}>
             {logo ? (
               <Image
                 src={mediaUrl(logo)}
@@ -44,7 +52,7 @@ export function SiteHeader({ settings, categories }: Props) {
             action="/search"
             method="get"
             role="search"
-            className="flex w-full items-center rounded-full border border-line bg-page focus-within:outline-3 focus-within:outline-accent sm:w-auto"
+            className="order-last flex w-full items-center rounded-full border border-line bg-page focus-within:outline-3 focus-within:outline-accent sm:order-none sm:w-auto"
           >
             <label htmlFor="search-input" className="sr-only">
               Search products
@@ -66,6 +74,8 @@ export function SiteHeader({ settings, categories }: Props) {
               </svg>
             </button>
           </form>
+
+          <CartButton count={cartCount} />
         </div>
 
         <nav aria-label="Main" className="border-t border-line">

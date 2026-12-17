@@ -1,0 +1,79 @@
+'use server'
+
+/**
+ * Checkout server action: the "Place order" button posts here.
+ *
+ * A Server Action is a server function that the browser calls with a POST
+ * request (Next.js wires this up from `<form action={...}>`). Anyone can send
+ * that POST directly, without our form, so this function trusts nothing it
+ * receives: all the real checks happen in `placeOrder()`
+ * (src/lib/orders/placeOrder.ts), which re-reads prices, stock and delivery
+ * rules from the database. This file is the thin web layer around it:
+ *
+ *   1. read the bag from the cookie (never from the form),
+ *   2. call placeOrder() with the submitted form,
+ *   3. on success: empty the bag and go to the order page (or the payment
+ *      provider's page, from Phase 3),
+ *   4. on failure: hand the messages and the typed values back to the form.
+ *
+ * Works with and without JavaScript: with JS the form shows the returned
+ * state in place; without JS Next.js re-renders the checkout page with it.
+ */
+import { refresh } from 'next/cache'
+import { redirect } from 'next/navigation'
+
+import { CHECKOUT_FIELDS } from '@/lib/checkout/schema'
+import { readCart, writeCart } from '@/lib/cart/server'
+import { placeOrder } from '@/lib/orders/placeOrder'
+import { getPayloadClient } from '@/lib/queries'
+import type { CheckoutFormValues, CheckoutState } from '@/components/checkout/shared'
+
+/**
+ * Fields echoed back after a failed attempt. `expectedTotal` and `checkoutId`
+ * are left out: the form always renders those from fresh data.
+ */
+const ECHOED_FIELDS = CHECKOUT_FIELDS.filter(
+  (field) => field !== 'expectedTotal' && field !== 'checkoutId',
+)
+
+/** Copy the customer's own input (strings only, length-capped) so the form can show it again. */
+const echoValues = (formData: FormData): CheckoutFormValues => {
+  const values: CheckoutFormValues = {}
+  for (const field of ECHOED_FIELDS) {
+    const value = formData.get(field)
+    if (typeof value === 'string') values[field] = value.slice(0, 500)
+  }
+  return values
+}
+
+export async function placeOrderAction(
+  previous: CheckoutState,
+  formData: FormData,
+): Promise<CheckoutState> {
+  const [payload, cart] = await Promise.all([getPayloadClient(), readCart()])
+  const result = await placeOrder(payload, { cart, form: formData })
+
+  if (result.ok) {
+    // The order exists and its stock is reserved: the bag's job is done.
+    await writeCart([])
+
+    // `redirect()` works by throwing a special error, so it must not sit
+    // inside a try/catch. In a Server Action it becomes a client-side
+    // navigation (or a 303 redirect for a no-JavaScript form post).
+    if (result.payment.kind === 'redirect') redirect(result.payment.url)
+    redirect(`/orders/${result.order.accessToken}?placed=1`)
+  }
+
+  // The total the customer saw is out of date (a price or delivery fee was
+  // edited while they were checking out). Re-render the page so the form
+  // shows the new total next to the message, ready to confirm.
+  if (result.code === 'total_changed') refresh()
+
+  return {
+    attempt: previous.attempt + 1,
+    code: result.code,
+    message: result.message,
+    fieldErrors: result.fieldErrors,
+    values: echoValues(formData),
+  }
+}

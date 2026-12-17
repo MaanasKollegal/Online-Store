@@ -15,8 +15,10 @@ import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
 import { Categories } from './collections/Categories'
+import { DeliveryMethods } from './collections/DeliveryMethods'
 import { Media } from './collections/Media'
 import { Users } from './collections/Users'
+import { CheckoutSettings } from './globals/CheckoutSettings'
 import { SiteSettings } from './globals/SiteSettings'
 import { plugins } from './plugins'
 
@@ -31,14 +33,19 @@ export default buildConfig({
     // Payload's default avatar loads from gravatar.com, which sends a hash of
     // the admin's email to a third party. A plain built-in icon is used instead.
     avatar: 'default',
+    components: {
+      // "Orders at a glance" above the dashboard's collection cards.
+      beforeDashboard: ['/components/admin/OrdersOverview#OrdersOverview'],
+    },
   },
 
   // Collections = database tables with admin screens and APIs.
-  // `products` is not listed here: the ecommerce plugin adds it (src/plugins.ts).
-  collections: [Categories, Media, Users],
+  // `products` and `orders` are not listed here: the ecommerce plugin adds
+  // them (src/plugins.ts), with our overrides.
+  collections: [Categories, Media, Users, DeliveryMethods],
 
   // Globals = single documents (settings).
-  globals: [SiteSettings],
+  globals: [SiteSettings, CheckoutSettings],
 
   // Rich-text editor for descriptions and the About text.
   editor: lexicalEditor(),
@@ -59,6 +66,12 @@ export default buildConfig({
    */
   db: sqliteAdapter({
     client: { url: process.env.DATABASE_URL || '' },
+    // Wait up to 5 s for another process's write (the seed script, a test,
+    // a backup) instead of failing at once with "database is locked". With
+    // the default of 0, a read that hit a lock could keep holding its own
+    // read lock afterwards, so other processes couldn't write until the
+    // server restarted. Found by the Phase 2 e2e tests.
+    busyTimeout: 5000,
   }),
 
   // Image processing for uploads (resizing, WebP, focal point crops).

@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test'
  */
 import 'dotenv/config'
 
+import { BASE, E2E_PORT } from './tests/helpers/baseURL'
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
@@ -15,8 +17,13 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  /*
+   * One test file at a time. The tests write to the same SQLite file as the
+   * dev server (test logins, throwaway products, orders), and SQLite lets
+   * only one process write at once: parallel workers failed with
+   * "SQLITE_BUSY: database is locked".
+   */
+  workers: 1,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'html',
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
@@ -34,8 +41,11 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev',
+    // Reuses a dev server already running on the port; otherwise starts one.
+    command: `npm run dev -- --port ${E2E_PORT}`,
     reuseExistingServer: true,
-    url: 'http://localhost:3000',
+    url: BASE,
+    // The first compile of the storefront and admin can take a while.
+    timeout: 180_000,
   },
 })

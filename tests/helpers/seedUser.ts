@@ -1,5 +1,4 @@
-import { getPayload } from 'payload'
-import config from '../../src/payload.config.js'
+import { getTestPayload } from './payload'
 
 /** A throwaway admin used only by the e2e tests (created and deleted by them). */
 export const testUser = {
@@ -10,37 +9,16 @@ export const testUser = {
 
 /**
  * Creates the e2e admin login (replacing any left over from an interrupted run).
+ * Pass another user to give a spec file its own login.
  */
-export async function seedTestUser(): Promise<void> {
-  const payload = await getPayload({ config })
-
-  // Delete existing test user if any
-  await payload.delete({
-    collection: 'users',
-    where: {
-      email: {
-        equals: testUser.email,
-      },
-    },
-  })
-
-  // Create fresh test user
-  await payload.create({
-    collection: 'users',
-    data: testUser,
-  })
+export async function seedTestUser(user: typeof testUser = testUser): Promise<void> {
+  const payload = await getTestPayload()
+  await payload.delete({ collection: 'users', where: { email: { equals: user.email } } })
+  await payload.create({ collection: 'users', data: user })
 }
 
 /** Deletes the e2e admin login after the tests. */
-export async function cleanupTestUser(): Promise<void> {
-  const payload = await getPayload({ config })
-
-  await payload.delete({
-    collection: 'users',
-    where: {
-      email: {
-        equals: testUser.email,
-      },
-    },
-  })
+export async function cleanupTestUser(user: typeof testUser = testUser): Promise<void> {
+  const payload = await getTestPayload()
+  await payload.delete({ collection: 'users', where: { email: { equals: user.email } } })
 }
