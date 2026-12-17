@@ -90,9 +90,40 @@
   .rich-text a {
     @apply text-accent underline;
   }
+  /*
+   * Long info pages (Delivery, Returns, Privacy, Terms) are split into sections
+   * with headings, bold lead-ins and nested lists. Tailwind's reset makes every
+   * heading body-sized, so give section headings a size and room above them.
+   * Kept modest (h2 = text-xl) because product descriptions use .rich-text too,
+   * under the product page's own text-xl "Details" heading.
+   */
   .rich-text h2,
   .rich-text h3 {
-    @apply mt-6 mb-2;
+    @apply mb-2;
+  }
+  .rich-text h2 {
+    @apply mt-10 text-xl;
+  }
+  .rich-text h3 {
+    @apply mt-8 text-lg;
+  }
+  /* No gap above text that starts with a heading (the page header has its own). */
+  .rich-text > :first-child {
+    @apply mt-0;
+  }
+  .rich-text li {
+    @apply mb-1.5;
+  }
+  /* Nested lists (an indented item in the editor): tighter, hollow bullets. */
+  .rich-text li > ul,
+  .rich-text li > ol {
+    @apply mt-1.5 mb-0;
+  }
+  .rich-text ul ul {
+    @apply list-[circle];
+  }
+  .rich-text strong {
+    @apply font-semibold text-ink;
   }
 
   /* [PLACEHOLDER] text in starter pages (see src/lib/placeholders.ts). */
