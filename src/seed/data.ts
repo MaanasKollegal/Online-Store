@@ -266,6 +266,12 @@ export const siteSettings = {
   heroText:
     'Small-batch clothing, sauces and jewelry. Local drop-off nearby, and delivery anywhere in California.',
   announcement: 'This is sample data. Change any of it in the admin at /admin.',
+  // Default meta description for search results and link previews (pages
+  // with their own summary override it; see src/lib/seo.ts). No [PLACEHOLDERS]
+  // here: site settings have no "contains placeholder text" flag, so nothing
+  // would highlight a forgotten one, and it would show up as-is in Google.
+  seoDescription:
+    'Small-batch clothing, sauces and jewelry from a California home business, with local drop-off and delivery across California.',
   about: richText(
     paragraph('We are a small home business making clothes, sauces and jewelry in small batches.'),
     paragraph(

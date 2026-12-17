@@ -1,8 +1,23 @@
 /**
- * Fill an empty store with sample collections, products and photos.
+ * Fill an empty store with sample collections, products and photos, plus the
+ * starter info pages (Delivery, Returns, FAQ, Contact, Privacy, Terms).
  *
  *   npm run seed          adds sample data; refuses if the catalog isn't empty
  *   npm run seed:reset    DELETES every product, collection and photo first
+ *                         (info pages are NEVER deleted, see below)
+ *   npm run seed:pages    adds only the missing starter pages, on any store
+ *                         (src/seed/pages-cli.ts)
+ *
+ * `seed` and `seed:reset` also overwrite Site settings (store name, home page
+ * text, contact details) with the sample values from data.ts.
+ *
+ * Info pages are treated differently from the catalog on purpose. Sample
+ * products are throwaway and get replaced wholesale. The pages hold the
+ * owner's own wording (their delivery days, return window, privacy policy),
+ * which exists nowhere else, so no seed command deletes or overwrites them:
+ * a starter page is only created when no page with its slug exists
+ * (src/seed/seedPages.ts). To get one page's starter text back, delete that
+ * page in the admin and run `npm run seed:pages`.
  *
  * Runs through `payload run`, which loads .env and this project's
  * payload.config.ts, then executes this file with the Local API. No web server
@@ -16,6 +31,7 @@ import { getPayload, type Payload } from 'payload'
 
 import { categories, products, siteSettings } from './data'
 import { placeholderPhoto, type Motif } from './images'
+import { logSeedPagesResult, seedPages } from './seedPages'
 
 const RESET = process.env.SEED_RESET === 'true'
 
@@ -41,6 +57,13 @@ const slugify = (value: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
 
+/**
+ * Delete the sample catalog before a reset.
+ *
+ * Deliberately leaves out `pages` (and contact-form messages and users):
+ * `seed:reset` is for starting the catalog over, not for wiping the owner's
+ * written policies. Pages are only ever added, by seedPages.
+ */
 async function deleteCatalog(payload: Payload) {
   // Order matters: products point at collections and photos, so they go first.
   // `trash: true` also removes products sitting in the admin's Trash.
@@ -83,12 +106,16 @@ async function seed() {
   if (hasCatalog && !RESET) {
     payload.logger.error(
       'The store already has products or collections, so nothing was added. ' +
-        'Run `npm run seed:reset` to DELETE them and start over with sample data.',
+        'To add only the starter info pages (Delivery, Returns, FAQ, ...), run `npm run seed:pages`. ' +
+        'Run `npm run seed:reset` to DELETE the products and collections and start over with sample data ' +
+        '(info pages are kept).',
     )
     process.exit(1)
   }
   if (hasCatalog) {
-    payload.logger.warn('SEED_RESET: deleting all products, collections and photos...')
+    payload.logger.warn(
+      'SEED_RESET: deleting all products, collections and photos (info pages are kept)...',
+    )
     await deleteCatalog(payload)
   }
 
@@ -159,9 +186,17 @@ async function seed() {
   // ---- Site settings (store name, home page text, contact details) ----
   await payload.updateGlobal({ slug: 'site-settings', data: siteSettings })
 
+  // ---- Starter info pages ----
+  // Runs after the catalog, so the sample products are in place even if this
+  // step fails. Pages that already exist (e.g. kept through a `seed:reset`)
+  // are skipped, never overwritten.
+  const pagesResult = await seedPages(payload)
+  logSeedPagesResult(payload, pagesResult)
+
   const published = products.filter((p) => !p.draft).length
   payload.logger.info(
-    `Done: ${categories.length} collections, ${published} published products and ${products.length - published} draft. ` +
+    `Done: ${categories.length} collections, ${published} published products and ${products.length - published} draft, ` +
+      `${pagesResult.created.length} new info page(s). ` +
       'Start the site with `npm run dev` and open http://localhost:3000',
   )
 }
