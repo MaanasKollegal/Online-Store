@@ -15,8 +15,10 @@ import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
 import { Categories } from './collections/Categories'
+import { DeliveryMethods } from './collections/DeliveryMethods'
 import { Media } from './collections/Media'
 import { Users } from './collections/Users'
+import { CheckoutSettings } from './globals/CheckoutSettings'
 import { SiteSettings } from './globals/SiteSettings'
 import { plugins } from './plugins'
 
@@ -34,11 +36,12 @@ export default buildConfig({
   },
 
   // Collections = database tables with admin screens and APIs.
-  // `products` is not listed here: the ecommerce plugin adds it (src/plugins.ts).
-  collections: [Categories, Media, Users],
+  // `products` and `orders` are not listed here: the ecommerce plugin adds
+  // them (src/plugins.ts), with our overrides.
+  collections: [Categories, Media, Users, DeliveryMethods],
 
   // Globals = single documents (settings).
-  globals: [SiteSettings],
+  globals: [SiteSettings, CheckoutSettings],
 
   // Rich-text editor for descriptions and the About text.
   editor: lexicalEditor(),

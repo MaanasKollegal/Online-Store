@@ -9,9 +9,11 @@ import type { CollectionOverride } from '@payloadcms/plugin-ecommerce/types'
 import type { Plugin } from 'payload'
 
 import { adminOnlyFieldAccess, adminOrPublishedStatus, isAdmin, isDocumentOwner } from '@/access'
+import { OrdersCollection } from '@/collections/Orders'
 import { ProductsCollection } from '@/collections/Products'
+import { usAddressFields } from '@/lib/addressFields'
 
-/** Keep a plugin collection out of the admin menu (its API still exists). */
+/** Keep a plugin collection out of the admin menu (its API still exists, with the plugin's access rules). */
 const hiddenUntilLaterPhase: CollectionOverride = ({ defaultCollection }) => ({
   ...defaultCollection,
   admin: { ...defaultCollection.admin, hidden: true },
@@ -21,19 +23,30 @@ export const plugins: Plugin[] = [
   /**
    * Official ecommerce plugin: https://payloadcms.com/docs/ecommerce/overview
    *
-   * Phase 1 (now) uses only the catalog side: the `products` collection with
-   * USD prices and inventory. The rest comes online in later phases:
+   * What the store uses from it, by phase:
    *
-   *   variants      → Phase 2 (sizes, bottle sizes, ring sizes)
-   *   carts, orders → Phase 2 (guest carts, order tracking)
-   *   addresses     → Phase 2 (delivery addresses, US only)
-   *   payments      → Phase 3 (Stripe adapter, test mode)
-   *   transactions  → Phase 3 (created by the payment adapter)
+   *   products      Phase 1: USD prices (in cents) and inventory.
+   *   orders        Phase 2: shown in the admin and extended with order
+   *                 numbers, contact details, delivery and status tracking
+   *                 (src/collections/Orders). Created by our own checkout
+   *                 (src/lib/orders/placeOrder.ts), not the plugin's payment
+   *                 endpoints, because those charge the cart subtotal only and
+   *                 know nothing about delivery fees.
+   *   addresses     Phase 2: only its address *fields* (US format, below),
+   *                 which the plugin copies into each order's
+   *                 `shippingAddress`. The collection itself stores saved
+   *                 addresses for customer accounts, which guest checkout
+   *                 doesn't have, so it stays hidden.
+   *   carts         Not used: the cart lives in a cookie (src/lib/cart), so
+   *                 browsing never writes to the database. Hidden.
+   *   payments,     Phase 3 (Stripe, test mode). Hidden until then.
+   *   transactions
+   *   variants      Later, if products need sizes with separate stock.
    *
-   * Carts, orders, addresses and transactions can't be switched off: the
-   * plugin's type generator always references them (setting them to `false`
-   * makes `payload generate:types` fail with a missing $ref). So they are
-   * created now but hidden from the admin menu until their phase.
+   * Carts, addresses and transactions can't be switched off: the plugin's
+   * type generator always references them (setting them to `false` makes
+   * `payload generate:types` fail with a missing $ref). So they exist in the
+   * database but are hidden from the admin menu.
    */
   ecommercePlugin({
     access: {
@@ -53,8 +66,14 @@ export const plugins: Plugin[] = [
     },
     inventory: true,
     carts: { cartsCollectionOverride: hiddenUntilLaterPhase },
-    orders: { ordersCollectionOverride: hiddenUntilLaterPhase },
-    addresses: { addressesCollectionOverride: hiddenUntilLaterPhase },
+    orders: { ordersCollectionOverride: OrdersCollection },
+    addresses: {
+      // US-only address fields, used in orders' shippingAddress (and in
+      // transactions' billing address from Phase 3).
+      addressFields: usAddressFields,
+      supportedCountries: [{ label: 'United States', value: 'US' }],
+      addressesCollectionOverride: hiddenUntilLaterPhase,
+    },
     transactions: { transactionsCollectionOverride: hiddenUntilLaterPhase },
   }),
 ]
