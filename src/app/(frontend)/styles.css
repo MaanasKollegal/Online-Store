@@ -94,4 +94,9 @@
   .rich-text h3 {
     @apply mt-6 mb-2;
   }
+
+  /* [PLACEHOLDER] text in starter pages (see src/lib/placeholders.ts). */
+  .placeholder-mark {
+    @apply rounded-sm bg-amber-100 px-0.5 text-ink;
+  }
 }
