@@ -220,11 +220,12 @@ known vulnerabilities right away, independent of the weekly schedule.
 - **Add or drop a Node version** (e.g. 28 when it becomes LTS): edit
   `matrix.node`, and keep it in step with `engines` in `package.json`. Branch protection
   needs no change, since it requires `CI result`.
-- **Speed**: a run takes roughly 5 minutes on Linux and 10 on Windows. The
+- **Speed**: the jobs run in parallel; each takes about 2 minutes on Linux
+  and 3 to 4 on Windows (most of it `npm ci` and `next build`). The
   repository is public, so GitHub-hosted runner minutes are free. If the
   repository is made private, Windows minutes count double against the free
-  monthly allowance; dropping `windows-latest` + Node `22` from the matrix
-  halves the Windows cost.
+  monthly allowance; keeping only the newest Node on Windows (an `exclude:`
+  entry in the matrix) cuts the Windows cost by two thirds.
 - **Validate edits**: the Actions tab shows YAML errors when a workflow file is
   invalid. VS Code's "GitHub Actions" extension (`github.vscode-github-actions`)
   checks workflow files as you type.

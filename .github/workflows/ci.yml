@@ -73,10 +73,10 @@ jobs:
     # Shows up in the PR checks list as e.g. "Test (windows-latest, Node 24)".
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
-    # A healthy run takes ~5 min on Linux and ~10 min on Windows. Anything past
-    # 30 min is a hang (usually a dev server that never came up), so stop it
-    # rather than burn the runner for the default 6 hours.
-    timeout-minutes: 30
+    # A healthy run takes ~2 min on Linux and ~3 min on Windows. Anything past
+    # 20 min is a hang (usually a server that never came up), so stop it
+    # rather than burn the runner for GitHub's default of 6 hours.
+    timeout-minutes: 20
 
     strategy:
       # Keep the other combinations running when one fails, so a run tells you
@@ -172,11 +172,14 @@ jobs:
         id: browsers
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.seed.outcome == 'success' }}
         # Playwright's docs advise against caching browsers: restoring the
-        # cache takes about as long as downloading. `--with-deps` also
-        # installs the Linux system libraries Chromium needs (no-op on
-        # Windows). `--no-shell` skips the headless-shell build, which this
-        # project doesn't use (playwright.config.ts sets channel: 'chromium').
-        run: npx playwright install --with-deps --no-shell chromium
+        # cache takes about as long as downloading (~6 s here).
+        # `--with-deps` installs the system libraries Chromium needs on Linux.
+        # It is left off on Windows, where it only adds the "Media Foundation"
+        # Windows feature (video codecs our tests don't use) and costs over
+        # 2 minutes per job. `--no-shell` skips the headless-shell build,
+        # which this project doesn't use (playwright.config.ts sets
+        # channel: 'chromium').
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} --no-shell chromium
 
       - name: Browser tests (Playwright)
         id: test-e2e
