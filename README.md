@@ -25,8 +25,12 @@ The earlier Django prototype is kept on the `django-prototype` branch.
 
 ### 1. Install the tools (once)
 
-- **Node.js 24 LTS** (or 22 LTS) from <https://nodejs.org>. Check with `node -v`.
-  `package.json` → `engines` lists the exact versions Payload supports.
+- **Node.js 26 LTS** from <https://nodejs.org> (24.22.3+ and 22.23.5+ also
+  work). Check with `node -v`. `package.json` → `engines` lists the exact
+  versions Payload supports, and `.nvmrc` holds the recommended one for fnm/nvm.
+  Older versions are refused: `npm install` fails with `EBADENGINE`, and
+  `npm run dev` stops with instructions. On Windows, see
+  [docs/WINDOWS-SETUP.md](docs/WINDOWS-SETUP.md).
 - **Git** from <https://git-scm.com>.
 - **VS Code**. When you open the folder it suggests the recommended extensions
   (ESLint, Prettier, Tailwind CSS, Vitest, Playwright). Install them.
@@ -87,6 +91,7 @@ To start over with fresh sample data: stop the dev server, then
 | ----------------------------- | ------------------------------------------------------------------------------------------ |
 | `npm run dev`                 | Dev server with hot reload on port 3000. Creates or updates database tables automatically. |
 | `npm run devsafe`             | Same, after deleting the `.next` cache (use if the dev server acts strangely).             |
+| `npm run check:node`          | Check the Node.js version (runs by itself before `dev`, `devsafe`, `build`, `start`).      |
 | `npm run build` / `npm start` | Production build, then serve it.                                                           |
 | `npm run seed`                | Add sample data to an empty store.                                                         |
 | `npm run seed:reset`          | Delete the catalog and re-add sample data.                                                 |
@@ -128,6 +133,8 @@ src/
 tests/
   int/                     Vitest integration tests
   e2e/                     Playwright browser tests
+scripts/
+  check-node-version.cjs   Node.js version check, run before dev/build/start
 docs/
   ARCHITECTURE.md          How it fits together, and why
   ADMIN-GUIDE.md           Day-to-day use of the admin panel (no code)
@@ -142,10 +149,16 @@ docs/
   drafts, sales, collections, site settings.
 - [CONTRIBUTING.md](CONTRIBUTING.md): branches, commit messages, pull requests
   and the checks to run before pushing.
+- [docs/WINDOWS-SETUP.md](docs/WINDOWS-SETUP.md): installing the right Node.js
+  on Windows, and fixing the "require() of ES Module" build error.
 - [docs/phases/PHASE-1.md](docs/phases/PHASE-1.md): Phase 1 summary.
 
 ## Troubleshooting
 
+- **"Error evaluating Node.js code ... require() of ES Module ... not
+  supported"** in the browser, or **`EBADENGINE`** from npm: your Node.js is too
+  old. Install Node.js 26 LTS, reopen the terminal and VS Code, then `npm ci` and
+  `npm run dev`. Details: [docs/WINDOWS-SETUP.md](docs/WINDOWS-SETUP.md).
 - **"SQLITE_BUSY" when seeding**: stop `npm run dev` first; only one process
   should write to the database file at a time.
 - **Admin looks unstyled or the dev server errors after pulling changes**: run
