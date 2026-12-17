@@ -40,8 +40,11 @@ blank line and a body explaining **why** when it isn't obvious.
 | `test`     | Adding or fixing tests                      |
 | `refactor` | Code change with no behaviour change        |
 | `style`    | Formatting only                             |
+| `perf`     | A change that makes something faster        |
 | `build`    | Dependencies, build or tooling config       |
+| `ci`       | GitHub Actions workflows, Dependabot        |
 | `chore`    | Housekeeping (gitignore, editor settings)   |
+| `revert`   | Undoing an earlier commit                   |
 
 Common scopes: `storefront`, `catalog`, `admin`, `cart`, `checkout`, `seed`,
 `deps`. Examples from this repo:
@@ -60,6 +63,7 @@ commits.
 Run these; all must pass:
 
 ```powershell
+npm run format:check   # fix with: npm run format
 npm run typecheck
 npm run lint
 npm run test:int
@@ -68,6 +72,10 @@ npm run test:int
 and, for changes to pages or the admin, `npm run test:e2e` (with sample data:
 `npm run seed`).
 
+CI runs all of these again on GitHub, plus a production build and the e2e
+tests, on Linux and Windows with Node 22, 24 and 26 (see
+[docs/CI.md](docs/CI.md)). Running them locally first just saves a round trip.
+
 If you changed a collection, field or global:
 
 1. `npm run generate:types` and commit the updated `src/payload-types.ts`.
@@ -75,6 +83,13 @@ If you changed a collection, field or global:
    commit `src/app/(payload)/admin/importMap.js`.
 3. Mention the schema change in the pull request (once the project uses
    migrations, include the migration file).
+
+## Line endings
+
+`.gitattributes` makes Git use LF line endings for text files on every OS,
+including Windows, so Prettier and CI agree with your editor. VS Code handles
+LF fine. If you cloned on Windows before `.gitattributes` existed, the
+comment at its top has a one-time command to convert your copy.
 
 ## Never commit
 
@@ -88,8 +103,15 @@ If you changed a collection, field or global:
 ## Pull requests
 
 - Title in Conventional Commit style, e.g. `feat(cart): guest cart and delivery options`.
-- Description: what changed, why, how it was tested, screenshots for visual
-  changes, and anything the reviewer should try by hand.
+  The **PR title** check fails otherwise; edit the title and it re-runs.
+- Description: GitHub pre-fills it from `.github/pull_request_template.md`
+  (what and why, how it was tested, screenshots, schema or env changes, and a
+  checklist). Fill in each section.
+- **CI must be green** before merging. If a check fails, open its
+  **Details** link; [docs/CI.md](docs/CI.md) explains how to read and
+  reproduce failures.
+- Dependabot PRs (`build(deps): ...`, `ci(deps): ...`) are handled the same
+  way: green CI, skim the release notes, merge. See docs/CI.md → Dependabot.
 - Prefer **squash merging** only when the branch's commits are messy; otherwise
   keep the individual commits, since they document how the feature was built.
 - Delete the branch after merging.

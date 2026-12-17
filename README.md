@@ -1,5 +1,10 @@
 # Online Store
 
+<!-- CI status for the current development branch. Change `branch=` to `main`
+     once the Next.js work is merged there. Details: docs/CI.md -->
+
+[![CI](https://github.com/MaanasKollegal/Online-Store/actions/workflows/ci.yml/badge.svg?branch=feature%2Fnextjs-payload)](https://github.com/MaanasKollegal/Online-Store/actions/workflows/ci.yml?query=branch%3Afeature%2Fnextjs-payload)
+
 A small online store for clothing, sauces and jewelry, built with
 **Next.js 16** (App Router, React 19, TypeScript) and **Payload CMS 3** (admin
 panel, database and API in the same app), with **Tailwind CSS 4** for styling
@@ -92,6 +97,8 @@ To start over with fresh sample data: stop the dev server, then
 | `npm run seed:reset`          | Delete the catalog and re-add sample data.                                                 |
 | `npm run typecheck`           | TypeScript check (`tsc --noEmit`).                                                         |
 | `npm run lint`                | ESLint (Next.js rules + TypeScript).                                                       |
+| `npm run format`              | Format every file with Prettier.                                                           |
+| `npm run format:check`        | Check formatting without changing files (what CI runs).                                    |
 | `npm run test:int`            | Integration tests with Vitest, on a separate test database.                                |
 | `npm run test:e2e`            | Browser tests with Playwright (starts the dev server if needed).                           |
 | `npm test`                    | Both test suites.                                                                          |
@@ -100,6 +107,21 @@ To start over with fresh sample data: stop the dev server, then
 
 The first time you run the e2e tests, install the browser with
 `npx playwright install chromium`.
+
+---
+
+## Continuous integration
+
+GitHub Actions checks every push to `main` / `feature/**` and every pull
+request, on **Linux and Windows** with **Node 22, 24 and 26**: formatting,
+lint, typecheck, Vitest, the seed script, a production build, and Playwright
+against that build. Pull request titles must be Conventional Commits, and
+Dependabot opens weekly dependency update PRs.
+
+Results show on each pull request and on the
+[Actions tab](https://github.com/MaanasKollegal/Online-Store/actions). How it
+works, how to read a failure and how to reproduce it locally:
+[docs/CI.md](docs/CI.md).
 
 ---
 
@@ -130,8 +152,14 @@ tests/
   e2e/                     Playwright browser tests
 docs/
   ARCHITECTURE.md          How it fits together, and why
+  CI.md                    GitHub Actions, Dependabot, branch protection
   ADMIN-GUIDE.md           Day-to-day use of the admin panel (no code)
   phases/PHASE-1.md        What Phase 1 delivered and how it was checked
+.github/
+  workflows/ci.yml         CI: format, lint, types, tests, build (Linux + Windows)
+  workflows/pr-title.yml   Checks PR titles follow Conventional Commits
+  dependabot.yml           Weekly dependency update PRs
+  pull_request_template.md Pre-filled PR description
 ```
 
 ## Documentation
@@ -142,6 +170,8 @@ docs/
   drafts, sales, collections, site settings.
 - [CONTRIBUTING.md](CONTRIBUTING.md): branches, commit messages, pull requests
   and the checks to run before pushing.
+- [docs/CI.md](docs/CI.md): what GitHub Actions checks, reading results,
+  reproducing failures, Dependabot, and branch protection settings.
 - [docs/phases/PHASE-1.md](docs/phases/PHASE-1.md): Phase 1 summary.
 
 ## Troubleshooting
