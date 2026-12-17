@@ -16,12 +16,25 @@ import { assignOrderIdentifiers, recordStatusHistory, releaseStockOnCancel } fro
 
 const currenciesConfig = { defaultCurrency: 'USD', supportedCurrencies: [USD] }
 
-/** A read-only money field (cents, shown as "$12.34"), like the plugin's own `amount`. */
+/**
+ * Nobody may change this field after the order is created, not even an admin
+ * through the API. (The checkout writes it through the Local API, which
+ * skips access checks.) The admin shows such fields as read-only.
+ *
+ * How it works: Payload checks field access in the `beforeValidate` field
+ * step. On an update a denied field is dropped from the submitted data and
+ * refilled with the stored value. The collection hooks (hooks.ts) run after
+ * that step, so they can still set `statusHistory`, `paidAt` and
+ * `stockReserved` themselves.
+ */
+const locked = { update: () => false }
+
+/** A locked money field (cents, shown as "$12.34"), like the plugin's own `amount`. */
 const money = (name: string, label: string, overrides: Record<string, unknown> = {}): Field =>
   amountField({
     currenciesConfig,
     currency: USD,
-    overrides: { name, label, admin: { readOnly: true }, ...overrides } as never,
+    overrides: { name, label, access: locked, admin: { readOnly: true }, ...overrides } as never,
   })
 
 const named = (field: Field, name: string): boolean => 'name' in field && field.name === name
@@ -56,6 +69,7 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
     if (named(field, 'items') && field.type === 'array') {
       return {
         ...field,
+        access: locked,
         admin: { ...field.admin, initCollapsed: false, readOnly: true },
         labels: { singular: 'Item', plural: 'Items' },
         fields: [
@@ -85,6 +99,7 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
       return {
         ...field,
         defaultValue: DEFAULT_ORDER_STATUS,
+        required: true, // no "clear" button: an order always has a status
         index: true,
         options: ORDER_STATUSES.map(({ value, label }) => ({ value, label })),
         admin: {
@@ -96,7 +111,12 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
     }
 
     if (named(field, 'amount')) {
-      return { ...field, label: 'Total (USD)', admin: { ...field.admin, readOnly: true } } as Field
+      return {
+        ...field,
+        label: 'Total (USD)',
+        access: locked,
+        admin: { ...field.admin, readOnly: true },
+      } as Field
     }
     if (named(field, 'currency')) {
       return { ...field, admin: { ...field.admin, hidden: true } } as Field
@@ -165,6 +185,7 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
                   name: 'customerNote',
                   label: 'Note from the customer',
                   type: 'textarea',
+                  access: locked,
                   admin: { readOnly: true },
                 },
               ],
@@ -279,6 +300,8 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
               name: 'statusHistory',
               label: 'Changes',
               type: 'array',
+              // Only the hooks write the history (they run after access checks).
+              access: locked,
               admin: {
                 readOnly: true,
                 initCollapsed: false,
@@ -357,10 +380,20 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
         required: true,
         unique: true,
         index: true,
+        access: locked,
         admin: { position: 'sidebar', readOnly: true },
       },
       ...fields,
       // ---- Sidebar, below the plugin's status and total ----
+      {
+        // Shows the customer's private order link with a copy button.
+        name: 'customerLink',
+        type: 'ui',
+        admin: {
+          position: 'sidebar',
+          components: { Field: '/components/admin/CustomerLinkField#CustomerLinkField' },
+        },
+      },
       {
         name: 'paymentStatus',
         type: 'select',
@@ -378,12 +411,14 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
         type: 'select',
         required: true,
         defaultValue: 'manual',
+        access: locked,
         options: PAYMENT_METHODS.map(({ value, label }) => ({ value, label })),
         admin: { position: 'sidebar', readOnly: true },
       },
       {
         name: 'paidAt',
         type: 'date',
+        access: locked, // stamped by recordStatusHistory
         admin: {
           position: 'sidebar',
           readOnly: true,
@@ -396,6 +431,7 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
         label: 'Items deducted from stock',
         type: 'checkbox',
         defaultValue: false,
+        access: locked, // cleared by releaseStockOnCancel
         admin: {
           position: 'sidebar',
           readOnly: true,
