@@ -16,13 +16,15 @@ _Admin_. Accounts with only the _Customer_ role can't open the admin.
 
 ## The menu
 
-| Group    | Item              | What it's for                                            |
-| -------- | ----------------- | -------------------------------------------------------- |
-| Catalog  | **Collections**   | Clothing, Sauces, Jewelry: the sections of the shop      |
-| Catalog  | **Media**         | Every uploaded photo                                     |
-| Catalog  | **Products**      | Everything for sale                                      |
-| Settings | **Users**         | Admin logins                                             |
-| Settings | **Site settings** | Store name, logo, colours, home page and contact details |
+| Group     | Item              | What it's for                                                       |
+| --------- | ----------------- | ------------------------------------------------------------------- |
+| Catalog   | **Collections**   | Clothing, Sauces, Jewelry: the sections of the shop                 |
+| Catalog   | **Media**         | Every uploaded photo                                                |
+| Catalog   | **Products**      | Everything for sale                                                 |
+| Content   | **Pages**         | Delivery, Returns, FAQ, Contact intro, Privacy, Terms (and any new) |
+| Customers | **Messages**      | Everything sent through the Contact form                            |
+| Settings  | **Users**         | Admin logins                                                        |
+| Settings  | **Site settings** | Store name, logo, colours, home page, contact details, SEO          |
 
 ## Add a product
 
@@ -85,7 +87,7 @@ the store without unpublishing anything. Useful for seasonal items.
 
 ## Site settings
 
-**Settings → Site settings** has three tabs:
+**Settings → Site settings** has four tabs:
 
 - **Branding**: store name, tagline, logo (a PNG with a transparent background
   works best) and the **accent colour** used for buttons and links, as
@@ -98,14 +100,104 @@ the store without unpublishing anything. Useful for seasonal items.
   `1` + area code + number, e.g. `14155550123`. Every product page then gets an
   "Ask on WhatsApp" button that opens a chat with the product's name and link
   already typed.
+- **SEO & sharing**: see [SEO and link previews](#seo-and-link-previews).
 
 Changes show up on the next page load.
+
+## Info pages (Delivery, Returns, FAQ, Privacy, Terms)
+
+![Editing an info page](screenshots/admin-page-edit.jpg)
+
+**Content → Pages**. Each page is served at its own address, e.g.
+`/delivery`, and linked from the footer.
+
+`npm run seed` (or `npm run seed:pages` on a store that already has products)
+creates six **starter pages** with sample wording written for a small
+California store. Everything only you can know is a **[PLACEHOLDER IN
+CAPITALS]**: your city, drop-off days, prices, number of days for returns,
+email address, and so on.
+
+**Before the store goes live, rewrite each page:**
+
+1. Open the page and replace every `[PLACEHOLDER]`. On the storefront they are
+   highlighted in yellow, so they are easy to spot.
+2. Read the whole text and change anything that doesn't match how you work.
+   The starter text is a sensible starting point, **not legal advice**; for the
+   Privacy policy and Terms, consider having someone qualified review them.
+3. Untick **Contains placeholder text** (right-hand side). While it is ticked,
+   shoppers see a "Draft text" notice at the top of the page.
+4. Set **Last updated** to today if you changed what a policy says.
+5. Click **Publish changes**. Use **Save draft** to keep unfinished edits
+   private; shoppers only ever see the published version.
+
+Fields:
+
+- **Summary**: one or two sentences under the title. Google and link previews
+  (WhatsApp, iMessage) show it too, so make it a good description.
+- **Content**: the page text. Type `/` at the start of a line for headings
+  and lists; select text to add a link.
+- **Questions & answers** tab: optional questions shoppers click to open.
+  The FAQ page uses this, but any page can have them.
+- **Slug**: the address. Changing it breaks links people saved, so set it once.
+  Some addresses are taken by the store itself (`about`, `shop`, `cart`,
+  `checkout`, ...) and are refused with a message.
+- **Show in footer**: _Help column_ (Delivery, Returns, FAQ, Contact),
+  _Legal links_ (the small links at the very bottom: Privacy, Terms) or
+  _Not in footer_. **Sort order** sets the order within the column.
+
+The page with slug **`contact`** is special: its title, summary and text
+appear at the top of the Contact page, above the form.
+
+To get a starter page back after deleting it, run `npm run seed:pages`. It
+only adds pages whose address doesn't exist yet and never overwrites your
+text.
+
+## Contact messages
+
+![Contact messages in the admin](screenshots/admin-message.jpg)
+
+The **Contact** page (`/contact`, linked in the menu and footer) has a form.
+Messages are saved in **Customers → Messages**, newest first. The store does
+**not send emails yet**, so check this list regularly.
+
+- Reply from your own email app, to the address in the message.
+- Then set **Status** to _Replied_ (or _Closed_), and add **Internal notes**
+  if useful. The shopper's own text is read-only so it can't be changed by
+  accident.
+- Links like `/contact?topic=return` open the form with the topic already
+  chosen.
+
+Spam protection is built in: the form has an invisible trap field, ignores
+submissions sent within 3 seconds of opening the page, and accepts at most 5
+messages per visitor every 10 minutes.
+
+## SEO and link previews
+
+**Settings → Site settings → SEO & sharing**:
+
+- **Store description for search engines**: one or two sentences Google may
+  show under your store's name. If empty, the tagline is used.
+- **Link preview image**: the picture shown when someone shares a link to your
+  store (WhatsApp, iMessage, Instagram, Facebook). Landscape, ideally 1200 ×
+  630 px. If empty, the home page hero photo is used, or else a generated card
+  with your store name and colour:
+
+  ![Generated link preview card](screenshots/store-share-card.jpg)
+
+Product links show the product's first photo, its price and short description;
+collection links show the collection's cover photo.
+
+Behind the scenes the store also publishes `/sitemap.xml` (every public page,
+for search engines) and `/robots.txt`, and adds structured data so Google can
+show price and stock under product links. Nothing to maintain: they update
+when you publish.
 
 ## Backups
 
 Everything you enter is in two places in the project folder:
 
-- `online-store.db`: products, collections, settings and users.
+- `online-store.db`: products, collections, pages, contact messages, settings
+  and users.
 - `media/`: the uploaded photos.
 
 Copy both (while the server is stopped) to back up the store.
