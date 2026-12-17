@@ -33,6 +33,10 @@ export default buildConfig({
     // Payload's default avatar loads from gravatar.com, which sends a hash of
     // the admin's email to a third party. A plain built-in icon is used instead.
     avatar: 'default',
+    components: {
+      // "Orders at a glance" above the dashboard's collection cards.
+      beforeDashboard: ['/components/admin/OrdersOverview#OrdersOverview'],
+    },
   },
 
   // Collections = database tables with admin screens and APIs.

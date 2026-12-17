@@ -12,8 +12,7 @@
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "OrderStatus".
  */
-export type OrderStatus =
-  ('pending' | 'processing' | 'ready' | 'shipped' | 'completed' | 'cancelled' | 'refunded') | null;
+export type OrderStatus = 'pending' | 'processing' | 'ready' | 'shipped' | 'completed' | 'cancelled' | 'refunded';
 /**
  * Supported timezones in IANA format.
  *
@@ -677,7 +676,7 @@ export interface Order {
   customer?: (number | null) | User;
   customerEmail: string;
   transactions?: (number | Transaction)[] | null;
-  status?: OrderStatus;
+  status: OrderStatus;
   amount?: number | null;
   currency?: 'USD' | null;
   /**
