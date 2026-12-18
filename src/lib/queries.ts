@@ -18,6 +18,9 @@ import { getPayload, type Where } from 'payload'
 import { cache } from 'react'
 
 import type { Category, Product, SiteSetting } from '@/payload-types'
+// Phase 2 (checkout and orders), kept on separate lines to keep merges simple.
+import type { CheckoutSetting, DeliveryMethod, Order } from '@/payload-types'
+import { looksLikeAccessToken } from '@/lib/orders/token'
 
 import { DEFAULT_SORT, PRODUCTS_PER_PAGE, SORT_OPTIONS, type SortKey } from './catalog'
 
@@ -167,3 +170,46 @@ export const searchProducts = async (query: string, { sort = DEFAULT_SORT, page 
     depth: 1,
   })
 }
+
+// -----------------------------------------------------------------------------
+// Checkout and orders (Phase 2)
+// -----------------------------------------------------------------------------
+
+/** Ordering rules: paused?, payment instructions, per-item limit. */
+export const getCheckoutSettings = cache(async (): Promise<CheckoutSetting> => {
+  const payload = await getPayloadClient()
+  return payload.findGlobal({ slug: 'checkout-settings', depth: 0 })
+})
+
+/** Delivery options offered at checkout, in the admin's chosen order. */
+export const getActiveDeliveryMethods = cache(async (): Promise<DeliveryMethod[]> => {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'delivery-methods',
+    where: { active: { equals: true } },
+    sort: ['sortOrder', 'name'],
+    depth: 0,
+    limit: 50,
+    pagination: false,
+  })
+  return docs
+})
+
+/**
+ * The order behind a confirmation link (/orders/<token>), or null.
+ *
+ * The token is the only credential a guest has, so this is the one place that
+ * reads an order for a shopper. Malformed tokens are rejected before querying.
+ */
+export const getOrderByToken = cache(async (token: string): Promise<Order | null> => {
+  if (!looksLikeAccessToken(token)) return null
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'orders',
+    where: { accessToken: { equals: token } },
+    depth: 2, // order → product → photo, for the item thumbnails
+    limit: 1,
+    pagination: false,
+  })
+  return docs[0] ?? null
+})

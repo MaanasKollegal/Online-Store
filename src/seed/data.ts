@@ -276,3 +276,149 @@ export const siteSettings = {
   // 555-01xx numbers are reserved for fiction, so this never reaches a real person.
   whatsappNumber: '14155550123',
 }
+
+// -----------------------------------------------------------------------------
+// Phase 2: delivery options, checkout settings and sample orders
+// -----------------------------------------------------------------------------
+
+/**
+ * Sample delivery options (Admin → Orders → Delivery options). Fees are in
+ * cents like product prices. Review every one before taking real orders:
+ * the drop-off ZIP area and pickup details are placeholders.
+ */
+export const deliveryMethods = [
+  {
+    name: 'California shipping',
+    type: 'shipping' as const,
+    description: 'Tracked USPS Ground Advantage to any address in California.',
+    estimate: '3–5 business days',
+    fee: 800,
+    freeOver: 7500,
+    allowedStates: ['CA' as const],
+    active: true,
+    sortOrder: 10,
+  },
+  {
+    name: 'Local drop-off',
+    type: 'local_delivery' as const,
+    description:
+      'We bring it to your door and text you a time. (Store owner: set your ZIP code area in the admin before going live.)',
+    estimate: 'Within 2 days',
+    fee: 500,
+    allowedStates: ['CA' as const],
+    // Left empty on purpose: the owner fills in their real ZIP codes.
+    allowedZipCodes: '',
+    active: true,
+    sortOrder: 20,
+  },
+  {
+    name: 'Pickup',
+    type: 'pickup' as const,
+    description: 'Collect your order from us for free.',
+    estimate: 'Ready in 1–2 days',
+    fee: 0,
+    pickupInstructions:
+      'Placeholder: replace with your pickup address and hours, e.g. "123 Example St, Saturdays 10am–2pm. Text us when you arrive."',
+    // Off until the owner adds real pickup details.
+    active: false,
+    sortOrder: 30,
+  },
+]
+
+/** Admin → Orders → Checkout settings (the same values as the field defaults). */
+export const checkoutSettings = {
+  acceptingOrders: true,
+  pausedMessage: 'We are not taking new orders right now. Please check back soon!',
+  paymentInstructions:
+    "No payment is taken online yet. After you order, we'll text or email you to arrange payment by Venmo, Zelle or cash on drop-off.",
+  maxQuantityPerItem: 10,
+  firstOrderNumber: 1001,
+}
+
+/** What happens to a sample order after it is placed, to show each stage in the admin. */
+export type SampleOrderStage = 'new' | 'preparing' | 'shipped' | 'cancelled'
+
+export type SampleOrder = {
+  stage: SampleOrderStage
+  /** Product titles (from `products` above) and quantities. */
+  items: { title: string; quantity: number }[]
+  /** Name of one of the `deliveryMethods` above. */
+  delivery: string
+  customer: { name: string; email: string; phone?: string; note?: string }
+  /** Needed for shipping and drop-off; omitted for pickup. */
+  address?: {
+    addressLine1: string
+    addressLine2?: string
+    city: string
+    state: 'CA'
+    postalCode: string
+  }
+}
+
+/**
+ * Sample orders, placed through the real checkout code (placeOrder), so they
+ * have proper numbers, totals, stock deductions and history. All people and
+ * addresses are made up (example.com emails, 555-01xx phone numbers).
+ */
+export const sampleOrders: SampleOrder[] = [
+  {
+    stage: 'new',
+    items: [
+      { title: 'Garlic Chili Crisp', quantity: 2 },
+      { title: 'Mango Habanero Hot Sauce', quantity: 1 },
+    ],
+    delivery: 'Local drop-off',
+    customer: {
+      name: 'Maya Fernandez',
+      email: 'maya@example.com',
+      phone: '(415) 555-0142',
+      note: 'Please leave it with the front desk if I am out.',
+    },
+    address: {
+      addressLine1: '742 Valencia St',
+      addressLine2: 'Apt 3',
+      city: 'San Francisco',
+      state: 'CA',
+      postalCode: '94110',
+    },
+  },
+  {
+    stage: 'preparing',
+    items: [{ title: 'Embroidered Cotton Top', quantity: 1 }],
+    delivery: 'Local drop-off',
+    customer: { name: 'Priya Shah', email: 'priya@example.com', phone: '(510) 555-0178' },
+    address: {
+      addressLine1: '1200 Shattuck Ave',
+      city: 'Berkeley',
+      state: 'CA',
+      postalCode: '94709',
+    },
+  },
+  {
+    stage: 'shipped',
+    items: [
+      { title: 'Linen Wrap Dress', quantity: 1 },
+      { title: 'Hammered Brass Hoops', quantity: 1 },
+    ],
+    delivery: 'California shipping',
+    customer: { name: 'Jordan Lee', email: 'jordan@example.com' },
+    address: {
+      addressLine1: '88 Ocean Ave',
+      city: 'Santa Monica',
+      state: 'CA',
+      postalCode: '90401',
+    },
+  },
+  {
+    stage: 'cancelled',
+    items: [{ title: 'Tamarind Date Chutney', quantity: 1 }],
+    delivery: 'California shipping',
+    customer: { name: 'Sam Rivera', email: 'sam@example.com', phone: '(213) 555-0119' },
+    address: {
+      addressLine1: '500 S Main St',
+      city: 'Los Angeles',
+      state: 'CA',
+      postalCode: '90013',
+    },
+  },
+]
