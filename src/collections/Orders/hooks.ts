@@ -25,11 +25,16 @@ type HistoryEntry = NonNullable<Order['statusHistory']>[number]
 
 /**
  * Who made a change, for the history: the logged-in admin's email; otherwise
- * "Checkout" when a shopper places the order, and "System" for other changes
- * made by code without a user (scripts such as the seed, future webhooks).
+ * the name server code passes in `context.actor` (the Stripe webhook says
+ * "Stripe"); otherwise "Checkout" when a shopper places the order, and
+ * "System" for other changes made by code without a user (e.g. the seed).
  */
 const actor = (req: PayloadRequest, operation: 'create' | 'update'): string =>
-  req.user?.email ?? (operation === 'create' ? 'Checkout' : 'System')
+  req.user?.email ??
+  // Server code can name itself, e.g. the Stripe webhook passes
+  // `context: { actor: 'Stripe' }` to payload.update().
+  (typeof req.context?.actor === 'string' ? req.context.actor : undefined) ??
+  (operation === 'create' ? 'Checkout' : 'System')
 
 /**
  * The next order number: one more than the highest so far, or the

@@ -423,6 +423,49 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
         options: PAYMENT_METHODS.map(({ value, label }) => ({ value, label })),
         admin: { position: 'sidebar', readOnly: true },
       },
+      // ---- Stripe (Phase 3): filled in by src/lib/payments/stripe ----
+      {
+        // "View in Stripe" link for card orders.
+        name: 'stripeLink',
+        type: 'ui',
+        admin: {
+          position: 'sidebar',
+          condition: (data) => data?.paymentMethod === 'stripe',
+          components: { Field: '/components/admin/StripePaymentLink#StripePaymentLink' },
+        },
+      },
+      {
+        name: 'stripeCheckoutSessionId',
+        label: 'Stripe Checkout session',
+        type: 'text',
+        index: true,
+        access: locked,
+        admin: {
+          position: 'sidebar',
+          readOnly: true,
+          condition: (data) => data?.paymentMethod === 'stripe',
+        },
+      },
+      {
+        name: 'stripePaymentIntentId',
+        label: 'Stripe payment',
+        type: 'text',
+        index: true,
+        access: locked,
+        admin: {
+          position: 'sidebar',
+          readOnly: true,
+          condition: (data) => Boolean(data?.stripePaymentIntentId),
+        },
+      },
+      {
+        // Whether the Stripe payment was in live mode, for the Dashboard link.
+        name: 'stripeLivemode',
+        type: 'checkbox',
+        defaultValue: false,
+        access: locked,
+        admin: { hidden: true },
+      },
       {
         name: 'paidAt',
         type: 'date',

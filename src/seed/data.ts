@@ -329,6 +329,9 @@ export const deliveryMethods = [
 export const checkoutSettings = {
   acceptingOrders: true,
   pausedMessage: 'We are not taking new orders right now. Please check back soon!',
+  // Card payments stay off until Stripe keys are in .env and the owner picks
+  // "Card or pay after ordering" here (docs/STRIPE.md).
+  paymentOptions: 'pay_later' as const,
   paymentInstructions:
     "No payment is taken online yet. After you order, we'll text or email you to arrange payment by Venmo, Zelle or cash on drop-off.",
   maxQuantityPerItem: 10,
