@@ -451,11 +451,13 @@ Security is spread over four pull requests so each stays reviewable:
 - **Admin login and access:** `csrf` allowlist, secure cookies on HTTPS,
   GraphQL off, password policy, lockout settings, first-admin signup guard,
   `PAYLOAD_SECRET` start-up check (`src/payload.config.ts`,
-  `src/collections/Users.ts`).
+  `src/collections/Users.ts`). Explained in `docs/SECURITY-ADMIN.md` in that
+  PR.
 - **Checkout and payments abuse (PR 8):** orders per email and IP, a cap on
-  open unpaid orders (`src/lib/orders/`). It uses the same
-  `src/lib/security/clientIp.ts`, and the file is identical in both PRs, so
-  they merge cleanly in either order.
+  open unpaid orders (`src/lib/orders/`), explained in
+  `docs/SECURITY-CHECKOUT.md`. It uses the same `src/lib/security/clientIp.ts`,
+  and the file is identical in both PRs, so they merge cleanly in either
+  order.
 - **CI (PR 1):** CodeQL code scanning, Dependabot config, branch-protection
   check.
 
