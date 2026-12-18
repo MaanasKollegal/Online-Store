@@ -2,7 +2,7 @@ import { amountField, USD } from '@payloadcms/plugin-ecommerce'
 import type { CollectionOverride } from '@payloadcms/plugin-ecommerce/types'
 import type { Field, Tab } from 'payload'
 
-import { adminOnlyFieldAccess } from '@/access'
+import { adminOnlyFieldAccess, isAdmin } from '@/access'
 import { DELIVERY_TYPES, needsAddress } from '@/lib/delivery'
 import { mapFields } from '@/lib/fields'
 import {
@@ -392,10 +392,27 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
       pagination: { defaultLimit: 25 },
     },
     defaultSort: '-createdAt',
+    /**
+     * Who can do what with orders through the admin and the REST API.
+     * Spelled out in full instead of spreading the plugin's defaults, so a
+     * plugin upgrade can't quietly widen access.
+     *
+     *   - create: nobody. Only the checkout creates orders (placeOrder, via
+     *     the Local API, which bypasses access), so totals and stock always
+     *     come from the checkout's own checks.
+     *   - read: admins only. The plugin's default also let a logged-in
+     *     customer read orders linked to their account. The store has guest
+     *     checkout only (shoppers see their order through its private
+     *     /orders/<token> link, rendered on the server), so that rule had no
+     *     use and would expose orders if customer logins were ever switched on
+     *     without a review. Revisit it if customer accounts are added.
+     *   - update / delete: admins only (as the plugin had them).
+     */
     access: {
-      ...defaultCollection.access,
-      // Only the checkout creates orders (Local API, which bypasses access).
       create: () => false,
+      read: isAdmin,
+      update: isAdmin,
+      delete: isAdmin,
     },
     hooks: {
       ...defaultCollection.hooks,

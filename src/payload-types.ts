@@ -249,6 +249,8 @@ export interface Media {
   };
 }
 /**
+ * Admin logins. Passwords: Use at least 12 characters. A passphrase of four random words, or a password from a password manager, works well. Common passwords, keyboard runs and passwords containing your email or name are refused.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "users".
  */

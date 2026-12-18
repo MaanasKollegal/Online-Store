@@ -19,6 +19,7 @@ import config from '@payload-config'
 import { getPayload, type Payload } from 'payload'
 
 import type { DeliveryMethod, Order, User } from '@/payload-types'
+import { checkPassword } from '@/lib/auth/passwordPolicy'
 import { loadPricedCart } from '@/lib/cart/load'
 import { deliveryFee } from '@/lib/delivery'
 import { calculateTax, placeOrder } from '@/lib/orders/placeOrder'
@@ -84,6 +85,16 @@ async function ensureAdmin(payload: Payload) {
   const existing = await payload.count({ collection: 'users', where: { email: { equals: email } } })
   if (existing.totalDocs > 0) {
     payload.logger.info(`Admin ${email} already exists, leaving it unchanged.`)
+    return
+  }
+  // The seed uses the Local API, which the password rules on the Users
+  // collection skip (see src/lib/auth/hooks.ts), so check here: this is the
+  // store owner's real login. Skips the admin and carries on with the rest.
+  const passwordProblem = checkPassword(password, { email })
+  if (passwordProblem) {
+    payload.logger.error(
+      `Not creating admin ${email}: SEED_ADMIN_PASSWORD is too weak. ${passwordProblem} Change it in .env and run the seed again.`,
+    )
     return
   }
   await payload.create({

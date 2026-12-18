@@ -1,6 +1,6 @@
 import type { GlobalConfig } from 'payload'
 
-import { isAdmin, publicAccess } from '@/access'
+import { isAdmin } from '@/access'
 import { PAYMENT_OPTION_SETTINGS } from '@/lib/payments/options'
 
 /**
@@ -19,7 +19,16 @@ export const CheckoutSettings: GlobalConfig = {
     description: 'Rules for taking orders. Delivery prices are set under Delivery options.',
   },
   access: {
-    read: publicAccess,
+    /**
+     * Admins only. These settings include private details (the email that
+     * gets new-order alerts, payment instructions for pay-later orders) that
+     * used to be readable by anyone at GET /api/globals/checkout-settings.
+     * The storefront and checkout don't need the API for them: they read
+     * the settings on the server with the Local API (getCheckoutSettings()
+     * in src/lib/queries.ts, placeOrder, the email code), which skips access
+     * rules, and show shoppers only what applies to them.
+     */
+    read: isAdmin,
     update: isAdmin,
   },
   fields: [

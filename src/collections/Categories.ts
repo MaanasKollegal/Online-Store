@@ -1,6 +1,11 @@
-import { slugField, type CollectionConfig } from 'payload'
+import { slugField, type Access, type CollectionConfig } from 'payload'
 
-import { isAdmin, publicAccess } from '@/access'
+import { isAdmin } from '@/access'
+import { checkRole } from '@/access/checkRole'
+
+/** Admins see every collection; everyone else sees visible ones only. */
+const adminOrVisible: Access = ({ req }) =>
+  checkRole(['admin'], req.user) || { visible: { equals: true } }
 
 /**
  * Categories: the store's collections, e.g. Clothing, Sauces, Jewelry.
@@ -21,7 +26,10 @@ export const Categories: CollectionConfig = {
     description: 'Groups of products shown in the menu and on the home page.',
   },
   access: {
-    read: publicAccess, // hidden ones are filtered out by the storefront queries
+    // Admins see every collection; everyone else only visible ones, the same
+    // rule the storefront queries use. (Was public, which listed hidden
+    // collections at GET /api/categories, e.g. one not launched yet.)
+    read: adminOrVisible,
     create: isAdmin,
     update: isAdmin,
     delete: isAdmin,

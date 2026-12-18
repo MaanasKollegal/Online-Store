@@ -2,8 +2,11 @@
  * Payload configuration: the single source of truth for the back end.
  *
  * Payload reads this file to build the database schema, the admin panel at
- * /admin, the REST API at /api and GraphQL at /api/graphql, and the
+ * /admin, the REST API at /api (GraphQL is switched off below), and the
  * TypeScript types in src/payload-types.ts (`npm run generate:types`).
+ *
+ * Admin login security (password rules, lockout, cookies, CSRF, first-admin
+ * signup) is explained in docs/SECURITY-ADMIN.md.
  *
  * Docs: https://payloadcms.com/docs/configuration/overview
  */
@@ -21,6 +24,7 @@ import { OrderEmails } from './collections/OrderEmails'
 import { Users } from './collections/Users'
 import { CheckoutSettings } from './globals/CheckoutSettings'
 import { SiteSettings } from './globals/SiteSettings'
+import { requirePayloadSecret, trustedAdminOrigins } from './lib/auth/serverSettings'
 import { emailAdapter } from './lib/email/config'
 import { plugins } from './plugins'
 
@@ -52,8 +56,32 @@ export default buildConfig({
   // Rich-text editor for descriptions and the About text.
   editor: lexicalEditor(),
 
-  // Signs login tokens. Must be a long random string, set in .env.
-  secret: process.env.PAYLOAD_SECRET || '',
+  /**
+   * Signs login tokens. Must be a long random string, set in .env.
+   * requirePayloadSecret refuses to start a production server when it is
+   * missing, shorter than 32 characters or still the .env.example
+   * placeholder, and only warns in development (src/lib/auth/serverSettings.ts).
+   */
+  secret: requirePayloadSecret(),
+
+  /**
+   * Which websites may use the admin login cookie (CSRF protection; see
+   * trustedAdminOrigins in src/lib/auth/serverSettings.ts). In production:
+   * NEXT_PUBLIC_SERVER_URL plus ADMIN_EXTRA_ORIGINS. Empty (no check) in
+   * development. `cors` stays unset, so no other website can call the API
+   * from a browser at all.
+   */
+  csrf: trustedAdminOrigins(),
+
+  /**
+   * GraphQL is switched off. Nothing in the store uses it (the storefront
+   * uses the Local API, the admin uses REST), and leaving it on would keep a
+   * second, separate way into every collection open, one where a single
+   * request can carry hundreds of operations (e.g. login attempts), which
+   * per-request rate limits can't see. /api/graphql now answers 404. To turn
+   * it back on, delete this block; access rules apply to it the same way.
+   */
+  graphQL: { disable: true },
 
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),

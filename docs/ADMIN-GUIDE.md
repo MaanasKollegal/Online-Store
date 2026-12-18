@@ -11,6 +11,15 @@ On a brand-new database the admin shows **Create your first user**. Enter your
 email and a password: this account becomes the store's admin. Later logins use
 the normal login screen.
 
+Passwords need **at least 12 characters**, and common ones ("Password2024!"),
+keyboard runs and passwords containing your email or name are refused, with the
+reason shown in a red message. A passphrase of four random words, or a password
+from a password manager, always works. On a live (production) server the
+**Create your first user** screen is switched off so a stranger can't claim the
+store: create your login with `npm run seed` instead. Both are explained, with
+lockouts, sign-out times and what to do if you're locked out, in
+[SECURITY-ADMIN.md](SECURITY-ADMIN.md).
+
 To add another admin: **Settings → Users → Create New**, then set **Roles** to
 _Admin_. Accounts with only the _Customer_ role can't open the admin.
 
