@@ -1,8 +1,9 @@
 {
-  // VS Code offers to install these when you open the folder.
   "recommendations": [
-    "ms-python.python",
-    "ms-python.vscode-pylance",
-    "batisteo.vscode-django"
+    "dbaeumer.vscode-eslint",
+    "esbenp.prettier-vscode",
+    "bradlc.vscode-tailwindcss",
+    "vitest.explorer",
+    "ms-playwright.playwright"
   ]
 }

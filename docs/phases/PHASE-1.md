@@ -1,82 +1,104 @@
-# Phase 1: Store basics
+# Phase 1: catalog, storefront and admin
 
-**Goal:** a browsable store with the three collections, product pages and a
-no-code admin for products, photos and site text.
+**Branch:** `feature/nextjs-payload` · **Stack:** Next.js 16.4, Payload 3.96,
+React 19.2, Tailwind CSS 4, SQLite · **Status:** ready for review
 
-**Status:** done. 30 automated tests pass (`python manage.py test`).
+Phase 1 builds the bones of the store: products and collections that can be
+managed in an admin panel, and the public pages that show them. There is no
+cart or payment yet (Phases 2 and 3).
 
-## What you can do now
+This phase was first built in Django (kept on the `django-prototype` branch),
+then rebuilt in Next.js + Payload so the code is in TypeScript.
 
-- Browse the home page, the Clothing / Sauces / Jewelry collections and every product page.
-- Sort collections by newest, price or name; search all products from the header.
-- See sale prices, low-stock and sold-out states.
-- In the admin: add and edit products with multiple photos, change prices and stock in bulk,
-  hide or feature products, edit collections and all store text, logo and brand colour.
+## What was built
 
-Not yet: the **Add to cart** button is shown but disabled. The cart, checkout and
-orders arrive in Phase 2; payments in Phase 3.
+### For shoppers
+
+| Page       | URL                | Notes                                                                                                                               |
+| ---------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Home       | `/`                | Headline, collection cards, featured products (falls back to newest), About strip with a WhatsApp button                            |
+| Collection | `/shop/<slug>`     | Sort by newest, price or name; 12 per page                                                                                          |
+| Product    | `/products/<slug>` | Photo gallery, price (with sale price), stock status, details, "Ask on WhatsApp" with the product link pre-filled, related products |
+| Search     | `/search?q=`       | Name, short description and collection name                                                                                         |
+| About      | `/about`           | About text and contact details                                                                                                      |
+| 404        | anything else      | Store-branded, keeps header and footer                                                                                              |
+
+All pages work on phones (checked at iPhone 13 size) and without JavaScript,
+except the photo gallery's thumbnail switching.
+
+### For the store owner (admin at `/admin`)
+
+- **Products**: name, slug, collection, short and full description (rich
+  text), photo gallery, USD price, optional original price (shows a Sale
+  badge), inventory, "featured" flag, drafts with autosave, version history,
+  trash.
+- **Collections**: title, tagline, description, cover photo, menu order, and a
+  visibility switch that hides the whole collection.
+- **Media**: uploads are resized and converted to WebP automatically; alt text
+  is required; focal point for cropping.
+- **Site settings**: store name, logo, accent colour, home page text and photo,
+  announcement bar, About text, email, WhatsApp, Instagram.
+- **Users**: the first account becomes the admin; admin and customer roles.
+
+See [ADMIN-GUIDE.md](../ADMIN-GUIDE.md) for how to use it.
+
+### For developers
+
+- Sample data: `npm run seed` (3 collections, 12 products, 1 draft, generated
+  placeholder photos). `npm run seed:reset` starts over.
+- Tests: 47 integration tests (Vitest) and 8 browser tests (Playwright).
+- Docs: README, ARCHITECTURE, ADMIN-GUIDE, CONTRIBUTING, this file.
+- Tooling fixed for this project: npm instead of pnpm, ESLint flat config that
+  works with ESLint 9.39, Windows-safe scripts and Sass path, VS Code
+  recommendations.
+
+## How it was checked
+
+| Check               | Result                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `npm run typecheck` | No errors                                                                                                                   |
+| `npm run lint`      | No errors or warnings                                                                                                       |
+| `npm run test:int`  | 47 passed (helpers, access rules, storefront visibility)                                                                    |
+| `npm run test:e2e`  | 8 passed (store pages, search, 404, admin screens)                                                                          |
+| `npm run build`     | Production build succeeds                                                                                                   |
+| Visibility rule     | Removing it from `queries.ts` makes 5 tests fail, so the tests guard it                                                     |
+| Public API          | Logged-out `GET /api/products` returns published products only; users, carts, orders, addresses and transactions return 403 |
+| Manual              | Every page viewed on desktop (1280 px) and mobile (390 px), from the production build                                       |
+
+Checked in a Linux container. Windows-specific points (Sass path, scripts) were
+handled from Payload's and Next.js's own guidance, but haven't been run on
+Windows yet: the first run on the store laptop is the real test.
 
 ## Screenshots
 
-| Home | Product page | Phone |
-| --- | --- | --- |
-| ![Home page](../screenshots/phase-1/home.png) | ![Product page](../screenshots/phase-1/product-linen-wrap-dress.png) | ![Home on a phone](../screenshots/phase-1/mobile-home.png) |
+|                                                                   |                                                                 |
+| ----------------------------------------------------------------- | --------------------------------------------------------------- |
+| ![Home](../screenshots/store-home.jpg)                            | ![Product](../screenshots/store-product.jpg)                    |
+| ![Collection](../screenshots/store-collection.jpg)                | ![Search](../screenshots/store-search.jpg)                      |
+| ![Home on a phone](../screenshots/store-home-mobile.jpg)          | ![Product on a phone](../screenshots/store-product-mobile.jpg)  |
+| ![Admin: products](../screenshots/admin-products.jpg)             | ![Admin: edit product](../screenshots/admin-product-edit.jpg)   |
+| ![Admin: price and stock](../screenshots/admin-product-price.jpg) | ![Admin: site settings](../screenshots/admin-site-settings.jpg) |
+| ![Admin: first user](../screenshots/admin-first-user.jpg)         | ![404](../screenshots/store-404.jpg)                            |
 
-| Admin: product list | Admin: edit a product | Admin: site settings |
-| --- | --- | --- |
-| ![Product list](../screenshots/phase-1/admin-products.png) | ![Edit product](../screenshots/phase-1/admin-product-edit.png) | ![Site settings](../screenshots/phase-1/admin-site-settings.png) |
+## Decisions made in this phase
 
-Photos in the screenshots are generated placeholders from `load_sample_data`.
+- **Payload's ecommerce plugin** for products, so Phase 2's cart and Phase 3's
+  Stripe adapter plug into the same data model instead of being rebuilt.
+- **Prices in cents**, USD only, matching the plugin and Stripe.
+- **Guest checkout by default** (planned): shoppers won't need accounts. The
+  `customer` role exists for later if accounts are wanted.
+- **Pages render per request**: edits show up immediately; caching can come
+  later if needed.
+- **No Gravatar** in the admin, to avoid sending email hashes to a third party.
 
-## Files added in this phase
+## Known limitations
 
-| File | Purpose |
-| --- | --- |
-| `config/settings.py` | All settings. Reads secrets and machine-specific values from `.env` via python-dotenv; safe defaults for local use; refuses to start in production mode without a real `SECRET_KEY`. Adds `STORE_CURRENCY`, `STORE_IMAGE_MAX_PX`, `STORE_PRODUCTS_PER_PAGE`, `STORE_LOW_STOCK_THRESHOLD`. |
-| `config/urls.py` | Mounts the admin (configurable path) and the storefront; serves uploads in development; redirects `/favicon.ico`. |
-| `catalog/models.py` | `SiteSettings` (singleton), `Category`, `Product`, `ProductImage`, plus the `available()` / `featured()` / `with_images()` query helpers. |
-| `catalog/images.py` | `optimize_uploaded_image()`: EXIF rotate, shrink to 1600 px, re-encode JPEG (PNG if transparent). `UploadTo`: random file names per folder. |
-| `catalog/signals.py` | Deletes a photo's file when its row is deleted (after the transaction commits). |
-| `catalog/admin.py` | Admin screens: thumbnails, inline photo uploads, editable list columns, stock filter, bulk actions, single-page Site settings. |
-| `catalog/views.py` | `HomeView`, `CategoryView`, `ProductDetailView`, `SearchView`, `AboutView`, with whitelisted sorting and pagination. |
-| `catalog/urls.py` | `/`, `/shop/<slug>/`, `/product/<slug>/`, `/search/`, `/about/`. |
-| `catalog/context_processors.py` | Puts `site`, `nav_categories` and `store_currency` on every page. |
-| `catalog/templatetags/store_extras.py` | `|money` (currency formatting, zero-decimal aware) and `|paragraphs` (safe plain-text to `<p>`). |
-| `catalog/management/commands/load_sample_data.py` | 3 collections and 12 products with generated placeholder photos; `--reset` re-creates only the samples. |
-| `catalog/tests.py` | 30 tests: models, validation, image processing, filters, views, admin. |
-| `templates/base.html`, `templates/404.html` | Site layout (announcement, header, search, menu, footer) and the not-found page. |
-| `catalog/templates/catalog/*.html` | Home, collection, product, search, about pages and shared partials (product card, sort form, pagination). |
-| `static/css/store.css` | All storefront styles: design tokens, mobile-first layout, components. Brand colour comes from Site settings. |
-| `static/js/store.js` | Photo gallery thumbnails and auto-submitting sort menu (both work without JS too). |
-| `static/catalog_admin/admin.css` | Narrower price/stock inputs in the admin product list. |
-| `.vscode/` | Interpreter path, Django template highlighting, recommended extensions. |
-| `docs/` | This file, the [admin guide](../ADMIN-GUIDE.md), the [architecture notes](../ARCHITECTURE.md) and screenshots. |
+Listed in [ARCHITECTURE.md → Known limitations](../ARCHITECTURE.md#known-limitations).
+The main ones: no cart yet, search is substring-only, and products in hidden
+collections can still be read through the REST API.
 
-## Choices made, and how to change them
+## Next: Phase 2
 
-| Choice | Change it in |
-| --- | --- |
-| Prices in USD | `STORE_CURRENCY` in `.env` |
-| Photos shrunk to 1600 px | `STORE_IMAGE_MAX_PX` in `config/settings.py` |
-| 12 products per page | `STORE_PRODUCTS_PER_PAGE` in `config/settings.py` |
-| "Low stock" at 3 or fewer | `STORE_LOW_STOCK_THRESHOLD` in `config/settings.py` |
-| Placeholder name "Sample Store" and brown accent colour | Admin > Site settings |
-| Fonts (system sans for text, a classic serif for headings) | `--font-body` / `--font-display` in `static/css/store.css` |
-
-## How to check it yourself
-
-1. Follow the Quick start in the [README](../../README.md).
-2. Visit <http://127.0.0.1:8000/> and click through a collection and a product.
-3. In the admin, add a product with a photo from your phone, then view it on the site.
-4. Untick **Visible in store** on it and confirm its page now shows "not found".
-5. Run `python manage.py test`.
-
-## Next: Phase 2 (cart and orders)
-
-- `ProductVariant`: options such as clothing size, sauce bottle size or ring size, each with its own stock.
-- Session-based cart (no login needed), with a cart page and a header cart count.
-- Checkout form: name, email, phone, shipping address with country, shipping rate by region.
-- `orders` app: `Order` + `OrderItem` (name and price copied at purchase time), statuses
-  New / Paid / Shipped / Cancelled, managed in the admin; stock decremented on payment.
-
-Inputs needed from you for Phase 2: the countries you ship to and what shipping costs.
+Cart and orders: add to cart, a cart page, delivery options editable in the
+admin (local drop-off and California shipping, US addresses only), stock
+checks, and an order record for each checkout, before payments in Phase 3.

@@ -1,135 +1,174 @@
 # Online Store
 
-A custom online store for women's clothing, small-batch sauces and minor jewelry,
-built with **Python + Django 5.2 LTS**. It runs on your laptop as a prototype now,
-and is structured so it can go live on a real domain later.
+A small online store for clothing, sauces and jewelry, built with
+**Next.js 16** (App Router, React 19, TypeScript) and **Payload CMS 3** (admin
+panel, database and API in the same app), with **Tailwind CSS 4** for styling
+and **SQLite** for local data.
 
-| Phase | What it adds | Status |
-| --- | --- | --- |
-| 1. Store basics | Collections, product pages, photo galleries, search, no-code admin | **Done** |
-| 2. Cart and orders | Cart, sizes/options per product, checkout form, orders with statuses | Next |
-| 3. Payments (test mode) | Stripe Checkout, local currencies (Adaptive Pricing), paid orders | Planned |
-| 4. Polish | WhatsApp button everywhere, editable policy pages, mobile and SEO polish | Planned |
-| 5. Run on your laptop | Windows setup walkthrough | Planned |
+The store is built in phases, and each phase stops for review:
 
-Documentation:
+| Phase | What it adds                                                            | Status          |
+| ----- | ----------------------------------------------------------------------- | --------------- |
+| 1     | Catalog: collections, products, photos, storefront pages, admin panel   | Done            |
+| 2     | Cart, delivery options (local drop-off and California shipping), orders | **This branch** |
+| 3     | Stripe payments in test mode                                            | Next            |
+| 4     | Polish: policy pages, emails, SEO, accessibility pass                   |                 |
+| 5     | Run on the store laptop, then hosting and a domain                      |                 |
 
-- [`docs/ADMIN-GUIDE.md`](docs/ADMIN-GUIDE.md): day-to-day use of the admin (adding products, photos, site text)
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): how the code fits together, and why
-- [`docs/phases/PHASE-1.md`](docs/phases/PHASE-1.md): what Phase 1 built, file by file
+The earlier Django prototype is kept on the `django-prototype` branch.
+
+![Home page](docs/screenshots/store-home.jpg)
 
 ---
 
-## Quick start
+## Quick start (Windows, macOS or Linux)
 
-You need **Python 3.10 or newer** (3.13 recommended). Check with `python --version`
-(Windows: `py --version`).
+### 1. Install the tools (once)
 
-### Windows (PowerShell)
+- **Node.js 24 LTS** (or 22 LTS) from <https://nodejs.org>. Check with `node -v`.
+  `package.json` → `engines` lists the exact versions Payload supports.
+- **Git** from <https://git-scm.com>.
+- **VS Code**. When you open the folder it suggests the recommended extensions
+  (ESLint, Prettier, Tailwind CSS, Vitest, Playwright). Install them.
+
+npm comes with Node. This project uses **npm only** (no pnpm or yarn), and
+`package-lock.json` pins every dependency version.
+
+### 2. Get the code and install dependencies
 
 ```powershell
-cd path\to\online-store
-py -m venv .venv                    # 1. create an isolated Python environment
-.venv\Scripts\Activate.ps1          # 2. activate it (prompt shows "(.venv)")
-pip install -r requirements.txt     # 3. install Django, Pillow, python-dotenv
-Copy-Item .env.example .env         # 4. local settings file (defaults are fine)
-python manage.py migrate            # 5. create the database (db.sqlite3)
-python manage.py createsuperuser    # 6. create your admin login
-python manage.py load_sample_data   # 7. optional: 12 sample products
-python manage.py runserver          # 8. start the site
+git clone https://github.com/MaanasKollegal/Online-Store.git
+cd Online-Store
+git switch feature/nextjs-payload   # until this branch is merged into main
+npm install
 ```
 
-If step 2 fails with "running scripts is disabled on this system", run this once
-and try again: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+### 3. Create your `.env`
 
-### macOS / Linux
+`.env` holds secrets and is never committed. Start from the example:
 
-```bash
-cd path/to/online-store
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+```powershell
+# PowerShell
+Copy-Item .env.example .env
+# macOS / Linux / Git Bash
 cp .env.example .env
-python manage.py migrate
-python manage.py createsuperuser
-python manage.py load_sample_data
-python manage.py runserver
 ```
 
-Then open:
+Then set `PAYLOAD_SECRET` in `.env` to a long random string. This prints one:
 
-- Store: <http://127.0.0.1:8000/>
-- Admin: <http://127.0.0.1:8000/admin/> (log in with the user from step 6)
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-Stop the server with `Ctrl+C`. Next time, only activate the environment (step 2)
-and run `python manage.py runserver`.
+Every variable is explained in [`.env.example`](.env.example).
 
-### In VS Code
+### 4. Add sample products (optional) and start the site
 
-Open the `online-store` folder. `.vscode/settings.json` points VS Code at the
-`.venv` interpreter, and VS Code will suggest the recommended extensions
-(Python, Django templates). Use **Terminal > New Terminal** for the commands above.
+```powershell
+npm run seed     # 3 collections, 12 products, 1 draft, placeholder photos
+npm run dev
+```
+
+- Store: <http://localhost:3000>
+- Admin: <http://localhost:3000/admin>. The first time, it asks you to create
+  the first account, which becomes the admin.
+
+The database is the file `online-store.db` and uploaded photos go in `media/`.
+Both are git-ignored. Back them up if they hold real products.
+
+To start over with fresh sample data: stop the dev server, then
+`npm run seed:reset` (this **deletes** every product, collection and photo).
 
 ---
 
-## Everyday commands
+## Scripts
 
-| Command | What it does |
-| --- | --- |
-| `python manage.py runserver` | Start the site at http://127.0.0.1:8000 |
-| `python manage.py test` | Run the automated tests (30 in Phase 1) |
-| `python manage.py makemigrations` | After editing `models.py`: write a migration file |
-| `python manage.py migrate` | Apply migrations to the database |
-| `python manage.py createsuperuser` | Add another admin login |
-| `python manage.py load_sample_data --reset` | Re-create the sample products |
-| `python manage.py shell` | Python shell with the project loaded (try `from catalog.models import *`) |
+| Command                       | What it does                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `npm run dev`                 | Dev server with hot reload on port 3000. Creates or updates database tables automatically. |
+| `npm run devsafe`             | Same, after deleting the `.next` cache (use if the dev server acts strangely).             |
+| `npm run build` / `npm start` | Production build, then serve it.                                                           |
+| `npm run seed`                | Add sample data to an empty store.                                                         |
+| `npm run seed:reset`          | Delete the catalog and re-add sample data.                                                 |
+| `npm run typecheck`           | TypeScript check (`tsc --noEmit`).                                                         |
+| `npm run lint`                | ESLint (Next.js rules + TypeScript).                                                       |
+| `npm run test:int`            | Integration tests with Vitest, on a separate test database.                                |
+| `npm run test:e2e`            | Browser tests with Playwright (starts the dev server if needed).                           |
+| `npm test`                    | Both test suites.                                                                          |
+| `npm run generate:types`      | Regenerate `src/payload-types.ts` after changing a collection or field.                    |
+| `npm run generate:importmap`  | Regenerate the admin's import map after adding custom admin components.                    |
+
+The first time you run the e2e tests, install the browser with
+`npx playwright install chromium`.
 
 ---
 
 ## Project layout
 
+```text
+src/
+  app/
+    (frontend)/            Storefront (your code): layout, pages, styles.css
+      page.tsx             /                home
+      shop/[slug]/         /shop/sauces     one collection
+      products/[slug]/     /products/...    product page
+      search/              /search?q=       search results
+      about/               /about
+      cart/                /cart            the bag, and its Server Actions (actions.ts)
+      checkout/            /checkout        checkout form and placeOrderAction
+      orders/[token]/      /orders/...      a customer's private order page
+      not-found.tsx        404 page
+    (payload)/             Admin panel and REST/GraphQL API (generated by Payload; rarely edited)
+  collections/             Database tables: Categories, Media, Users, DeliveryMethods,
+                           Products and Orders/ (overrides of the ecommerce plugin's)
+  globals/                 SiteSettings (store name, logo, contact) and CheckoutSettings
+  access/                  Who may read or change what
+  plugins.ts               Ecommerce plugin setup (products, carts, orders, ...)
+  payload.config.ts        Payload's main config: database, collections, admin
+  lib/                     Storefront helpers: queries.ts (all DB reads), money, images, ...
+    cart/                  The bag cookie and pricing
+    checkout/              Checkout form validation
+    orders/                placeOrder(), statuses, order tokens
+    payments/              Payment providers (manual now, Stripe in Phase 3)
+    delivery.ts, us.ts     Delivery rules, US states/ZIP/phone helpers
+  components/              React components for the storefront (cart/, checkout/)
+    admin/                 Custom admin pieces: orders overview, order link, row labels
+  seed/                    Sample data script
+  payload-types.ts         Generated TypeScript types (don't edit by hand)
+tests/
+  int/                     Vitest integration tests
+  e2e/                     Playwright browser tests
+docs/
+  ARCHITECTURE.md          How it fits together, and why
+  ADMIN-GUIDE.md           Day-to-day use of the admin panel (no code)
+  phases/PHASE-N.md        What each phase delivered and how it was checked
 ```
-online-store/
-├── manage.py                 Django's command-line entry point
-├── requirements.txt          Python packages (pinned to compatible ranges)
-├── .env.example              Every setting you can put in .env, documented
-├── config/                   Project-level configuration
-│   ├── settings.py           All settings; secrets come from .env
-│   ├── urls.py               Top-level routes (admin + storefront)
-│   └── wsgi.py / asgi.py     Entry points for production web servers
-├── catalog/                  The store's catalog app
-│   ├── models.py             SiteSettings, Category, Product, ProductImage
-│   ├── admin.py              The admin screens (no-code back office)
-│   ├── views.py              Storefront pages (home, collection, product, search, about)
-│   ├── urls.py               Storefront routes
-│   ├── images.py             Auto-rotate + shrink uploaded photos
-│   ├── signals.py            Delete photo files when their rows are deleted
-│   ├── context_processors.py Site settings + menu on every page
-│   ├── templatetags/         |money and |paragraphs template filters
-│   ├── management/commands/  load_sample_data command
-│   ├── migrations/           Database schema history (generated)
-│   ├── templates/catalog/    Page templates
-│   └── tests.py              Automated tests
-├── templates/                Site-wide templates (base layout, 404 page)
-├── static/                   CSS, JavaScript, icons (shipped with the code)
-├── media/                    Uploaded photos (git-ignored: data, not code)
-└── docs/                     Guides and architecture notes
-```
 
----
+## Documentation
 
-## Configuration
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): request flow, data model,
+  access rules, images, styling, testing, and known limitations.
+- [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md): adding products and photos,
+  drafts, sales, collections, site settings, orders, delivery options.
+- [CONTRIBUTING.md](CONTRIBUTING.md): branches, commit messages, pull requests
+  and the checks to run before pushing.
+- [docs/phases/PHASE-1.md](docs/phases/PHASE-1.md): Phase 1 summary.
+- [docs/phases/PHASE-2.md](docs/phases/PHASE-2.md): Phase 2 summary (cart,
+  delivery, orders), open questions and known limitations.
 
-Settings that change between machines, or are secret, live in `.env`
-(git-ignored). See [`.env.example`](.env.example) for the full list. The main ones:
+## Troubleshooting
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `DJANGO_DEBUG` | `1` | Development mode. Must be `0` on a live server. |
-| `DJANGO_SECRET_KEY` | dev-only key | Signs cookies. Required when `DJANGO_DEBUG=0`. |
-| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names the site answers to. |
-| `DJANGO_ADMIN_URL` | `admin/` | Admin path; change it before going live. |
-| `STORE_CURRENCY` | `USD` | Currency prices are entered in. |
-
-Store text, logo, colours and contact details are **not** in `.env`: they are
-edited in the admin under **Site settings**.
+- **"SQLITE_BUSY" when seeding**: stop `npm run dev` first; only one process
+  should write to the database file at a time. (Each process now waits up to
+  5 seconds for the other, so this should be rare.)
+- **The dev server asks "create column or rename column?" after pulling
+  changes**, or errors with "index ... already exists": Payload is updating an
+  existing database and can't do it cleanly. If it only holds sample data,
+  stop the server, delete `online-store.db` and run `npm run seed`. If it holds
+  real products, keep it and ask for a migration. See
+  [PHASE-2.md → Updating from Phase 1](docs/phases/PHASE-2.md#updating-from-phase-1).
+- **Admin looks unstyled or the dev server errors after pulling changes**: run
+  `npm install`, then `npm run devsafe`.
+- **TypeScript errors after changing a collection**: run `npm run generate:types`.
+- **Port 3000 is in use**: `npx next dev -p 3001` (and set `NEXT_PUBLIC_SERVER_URL`
+  in `.env` to match).

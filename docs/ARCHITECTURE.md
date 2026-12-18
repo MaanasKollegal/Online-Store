@@ -1,125 +1,311 @@
 # Architecture
 
-How the store is put together, and the reasoning behind each choice. Written for
-a developer reading the code for the first time. Phase 1 state; later phases
-add sections here.
+How the store fits together, and why it is built this way. Written for
+developers working on the code. For day-to-day use of the admin panel, see
+[ADMIN-GUIDE.md](ADMIN-GUIDE.md).
 
-## Big picture
+## The big picture
 
-```mermaid
-flowchart LR
-    Browser -->|HTTP request| Router["config/urls.py"]
-    Router -->|/admin/...| Admin["Django admin<br/>catalog/admin.py"]
-    Router -->|/, /shop/, /product/, /search/, /about/| Views["catalog/views.py"]
-    Views -->|ORM queries| Models["catalog/models.py"]
-    Admin --> Models
-    Models --> DB[("SQLite<br/>db.sqlite3")]
-    Views -->|context| Templates["templates/ + catalog/templates/"]
-    Templates -->|HTML| Browser
-    Models -->|ImageField| Media[("media/<br/>uploaded photos")]
+There is **one Next.js app and one Node process**. Payload CMS is not a
+separate server: it is a library that runs inside Next.js and adds:
+
+- the **admin panel** at `/admin` (React, generated from the collection configs),
+- a **REST API** at `/api/*` and a **GraphQL API** at `/api/graphql`,
+- the **Local API** (`payload.find(...)`), which server code calls directly as
+  functions, with no HTTP request.
+
+```text
+Browser ──► Next.js (App Router)
+             ├─ app/(frontend)/*   storefront pages (React Server Components)
+             │     └─ src/lib/queries.ts ──► Payload Local API ──┐
+             ├─ app/(payload)/admin  admin panel ──► Payload ─────┤
+             └─ app/(payload)/api    REST/GraphQL ──► Payload ────┤
+                                                                  ▼
+                                               SQLite file (online-store.db)
+                                               + uploaded photos (media/)
 ```
 
-It is a classic server-rendered Django app: every page is HTML built on the
-server from templates. No front-end framework and no build step. JavaScript
-(`static/js/store.js`, ~40 lines) only enhances pages that already work without it.
+### Two route groups, two root layouts
 
-**Why server-rendered rather than a React/Next.js front end?** For a catalog
-of tens or hundreds of products, server-rendered HTML is fast on slow
-connections (shoppers abroad on mobile data), indexes well in search engines,
-and keeps the whole store in one codebase and one language. Interactivity in
-Phase 2 (cart counts, option pickers) can be added with small scripts or htmx
-without changing this structure.
+`src/app/(frontend)` and `src/app/(payload)` are
+[route groups](https://nextjs.org/docs/app/building-your-application/routing/route-groups):
+the folder names in brackets don't appear in URLs. Each has its own root
+`layout.tsx` with its own `<html>`, so the storefront's CSS and the admin's
+CSS never mix.
+
+One side effect: there is no single top-level `app/not-found.tsx` for URLs that
+match nothing, so `(frontend)/[...unknown]/page.tsx` catches them and calls
+`notFound()` to show the store's own 404 page. Static segments (`/admin`,
+`/api`, `/shop`) always take priority over this catch-all.
+
+## Storefront pages
+
+| URL                | File                       | Data                                                                                                 |
+| ------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `/`                | `(frontend)/page.tsx`      | Site settings, visible collections, featured products (or newest if none are featured)               |
+| `/shop/[slug]`     | `shop/[slug]/page.tsx`     | One collection's products; `?sort=` and `?page=`                                                     |
+| `/products/[slug]` | `products/[slug]/page.tsx` | Product, plus up to 4 others from the same collection                                                |
+| `/search?q=`       | `search/page.tsx`          | Search on name, short description and collection name                                                |
+| `/about`           | `about/page.tsx`           | About text and contact details from Site settings                                                    |
+| `/cart`            | `cart/page.tsx`            | The bag (from the `cart` cookie), priced from the database                                           |
+| `/checkout`        | `checkout/page.tsx`        | Bag, active delivery options, checkout settings; redirects to `/cart` if the bag is empty or changed |
+| `/orders/[token]`  | `orders/[token]/page.tsx`  | One order by its private token (404 otherwise); `noindex`, no referrer                               |
+
+All of them are **React Server Components**: they run on the server, query
+the database directly and send HTML. Only small interactive pieces are Client
+Components (`'use client'`): the photo gallery, the sort dropdown, the nav
+links' active state, the add-to-bag form and the checkout form.
+
+Pages are rendered **on every request** (`export const dynamic = 'force-dynamic'`
+in the layout), so an edit in the admin shows up on the next page load. For a
+small store this is fast enough. If needed later, pages can be cached and
+re-generated when the admin saves, with `revalidatePath()` in Payload
+`afterChange` hooks.
+
+Next.js 16 passes `params` and `searchParams` to pages as **Promises**; every
+page awaits them. Values from the URL are untrusted, so they go through
+`parseSort()` (a whitelist) and `parsePage()` before reaching the database.
 
 ## Data model
 
-```mermaid
-erDiagram
-    Category ||--o{ Product : "has (PROTECT)"
-    Product ||--o{ ProductImage : "has (CASCADE)"
-    SiteSettings {
-        int id "always 1"
-        string store_name
-        image logo
-        string accent_colour "#RRGGBB"
-        string hero_heading
-        text about_text
-        string whatsapp_number "digits only"
-    }
-    Category {
-        string name UK
-        slug slug UK
-        image image
-        int sort_order
-        bool is_active
-    }
-    Product {
-        fk category
-        string name
-        slug slug UK
-        decimal price "10,2"
-        decimal compare_at_price "nullable"
-        int stock
-        bool is_active
-        bool is_featured
-    }
-    ProductImage {
-        fk product
-        image image
-        string alt_text
-        int sort_order
-    }
+Payload "collections" are database tables with an admin screen and an API.
+"Globals" are single-row settings. Definitions live in `src/collections`,
+`src/globals` and `src/plugins.ts`. TypeScript types for all of them are
+generated into `src/payload-types.ts` (`npm run generate:types`).
+
+```text
+Category (admin label "Collection")      Product (from the ecommerce plugin)
+  title, slug                              title, slug, _status (draft/published)
+  tagline, description                     shortDescription, description (rich text)
+  image ──► Media                          gallery[] ──► Media
+  sortOrder, visible                       priceInUSD (cents), compareAtPriceInUSD
+        ▲                                  inventory, featured
+        └──────────── category ◄───────────┘
+
+Media: uploaded images + alt text, generated sizes (thumbnail, card, large)
+Users: email/password login, roles: admin | customer
+SiteSettings (global): store name, logo, accent colour, home page text,
+                       announcement, About text, email, WhatsApp, Instagram
 ```
 
-Design decisions, with the line of code they live in:
+**Why "Category" is labelled "Collection"**: shoppers and shop owners say
+"collection", but `collections` is already Payload's word for a database table,
+so the code keeps `categories` as the slug to avoid confusion.
 
-| Decision | Where | Why |
-| --- | --- | --- |
-| Money is `DecimalField(10, 2)`, never `float` | `Product.price` | Floats can't represent most cents exactly (`0.1 + 0.2 != 0.3`). Stripe takes integer cents; we convert at checkout in Phase 3. |
-| `on_delete=PROTECT` from Product to Category | `Product.category` | Deleting a collection must never silently delete its products. The admin shows a "cannot delete" page instead. |
-| Visibility is a flag, not a delete | `is_active` on Category and Product | Hide seasonal or sold-out items without losing them, and (Phase 2) without breaking past orders that reference them. |
-| One query rule for "what shoppers see" | `ProductQuerySet.available()` | Product **and** its collection must be visible. Every storefront view goes through it, so a hidden product 404s even by direct URL. |
-| Slugs in URLs | `slug` fields | Readable, SEO-friendly URLs (`/product/linen-wrap-dress/`). The admin pre-fills them from the name. |
-| Singleton settings row | `SiteSettings.load()` | Store text/logo/colour editable without code. `save()` forces `pk=1`; the admin hides Add/Delete and skips the list screen. |
-| Photos processed on upload | `catalog/images.py` | Phone photos are 3-8 MB and often rotated via EXIF. We rotate, shrink to 1600 px and re-encode once, so pages stay fast and GPS metadata is stripped. |
-| Random file names | `UploadTo` | No clashes, and a replaced photo gets a new URL (no stale browser cache). |
-| Files deleted with their rows | `catalog/signals.py` | Django never deletes files itself. Deletion runs in `transaction.on_commit` so a rolled-back delete keeps its file. |
+**Money is stored in cents** (integers): `$68.00` is `6800`. The ecommerce
+plugin and Stripe both work this way, and integers avoid floating-point errors.
+`src/lib/money.ts` formats them for display.
 
-Phase 2 adds a `ProductVariant` model (size, bottle size, ring size), each with
-its own stock and optional price, plus an `orders` app with `Order` and
-`OrderItem`. Order lines will copy the product name and price at the moment of
-purchase, so later edits to a product never change past orders.
+### The ecommerce plugin
 
-## Request flow example: a product page
+[`@payloadcms/plugin-ecommerce`](https://payloadcms.com/docs/ecommerce/overview)
+provides the `products` collection (with drafts, trash, inventory and USD
+prices) and, for later phases, `carts`, `orders`, `addresses` and
+`transactions`, plus a Stripe payment adapter and React cart hooks.
 
-1. `GET /product/linen-wrap-dress/` matches `path("product/<slug:slug>/", ProductDetailView)` in `catalog/urls.py`.
-2. `ProductDetailView.get_queryset()` returns `Product.objects.available().select_related("category").with_images()`.
-   `DetailView` filters it by `slug` and raises 404 if nothing matches.
-3. The page costs **6 SQL queries** in total, however many photos or related products there are: 1 for the
-   product with its collection (JOIN), 1 for its photos (prefetch), 2 for related products and their photos,
-   and 2 from the context processor (`SiteSettings`, menu). Home and collection pages are also 6; search is 5.
-4. `catalog/product_detail.html` extends `base.html` and renders. `{{ product.price|money }}` comes from
-   `catalog/templatetags/store_extras.py`.
+`src/collections/Products.ts` is an **override**: it receives the plugin's
+default product collection and adds our fields (descriptions, gallery, sale
+price, collection, featured) and admin layout.
 
-## Query performance notes
+Orders are used from Phase 2 (`src/collections/Orders/`, an override like
+Products). Carts, addresses and transactions exist in the database but stay
+**hidden from the admin menu**: the bag is a cookie (below), addresses are
+stored on the order, and transactions arrive with Stripe in Phase 3. They can't
+be switched off: the plugin's type generator always references them, and
+disabling them breaks `npm run generate:types`.
 
-- Grid pages use `.with_images()` (`prefetch_related("images")`) and `Product.primary_image` reads from the
-  prefetched list, so a page of 12 products costs 2 queries for the grid, not 13 (the "N+1" problem).
-- The admin product list uses `select_related("category")` + `prefetch_related("images")` for the same reason,
-  and the collection list annotates `Count("products")` in one `GROUP BY`.
-- `Product` has a composite index on `(category, is_active)` for the main storefront filter.
+## Cart, checkout and orders
 
-## Security notes
+```text
+product page ──"Add to bag"──► addToCart()          ─┐
+/cart        ──− / + / Remove─► updateCartQuantity() ─┼─► `cart` cookie "12*2.15*1"
+                                removeFromCart()     ─┘   (product id * quantity, max 50 lines)
+/checkout    ──"Place order"──► placeOrderAction() ──► placeOrder()  (src/lib/orders/placeOrder.ts)
+                                    │                      1. validate the form (zod, src/lib/checkout/schema.ts)
+                                    │                      2. same checkoutId already ordered? return that order
+                                    │                      3. orders paused? → message
+                                    │                      4. re-price the bag from the database
+                                    │                      5. delivery option allowed for this bag and address?
+                                    │                      6. total = subtotal + fee + tax; equals what the
+                                    │                         shopper saw? (else refresh and ask again)
+                                    │                      7. take stock, product by product (atomic)
+                                    │                      8. create the order (number, token, snapshots)
+                                    │                      9. payment provider: manual → nothing to do
+                                    ▼
+                        clear the cookie, redirect to /orders/<token>?placed=1
+```
 
-- `SECRET_KEY` must come from the environment when `DEBUG` is off; start-up fails loudly otherwise.
-- Admin path is configurable (`DJANGO_ADMIN_URL`) to reduce automated login attempts once public.
-- All text typed in the admin is HTML-escaped on output (`|paragraphs` uses `format_html_join`).
-  The accent colour is validated as `#RRGGBB` before it is printed into a `<style>` tag.
-- Sorting uses a whitelist (`SORT_OPTIONS`), never a raw `order_by(request.GET[...])`.
-- Card details will never touch this server: Phase 3 uses Stripe's hosted Checkout page.
+**The bag** (`src/lib/cart/`): `cart.ts` parses and edits the cookie value
+(pure functions, unit-tested), `server.ts` reads and writes the cookie
+(httpOnly, SameSite=Lax, Secure in production, 30 days), `pricing.ts` prices
+lines against products (pure), and `load.ts` loads those products with the
+storefront visibility rule. The cookie holds ids and quantities only; prices,
+names and stock come from the database on every request, and lines for
+products that disappeared, sold out or dropped in stock are flagged on the bag
+page. Checkout is blocked until the shopper has seen those changes.
+
+**Delivery rules** (`src/lib/delivery.ts`, pure): `checkEligibility()` says
+whether an option fits a subtotal and destination (active, minimum order,
+allowed states, ZIP area such as `940*`), and `deliveryFee()` applies the
+free-over threshold. The checkout form runs the same functions in the browser
+for instant feedback, and `placeOrder()` runs them again on the server.
+
+**Orders** (`src/collections/Orders/`): the plugin's fields plus order number
+(from Checkout settings' first number, then highest + 1, retried if two
+checkouts collide), `accessToken` (32 random bytes, base64url), `checkoutId`
+(a UUID in a hidden form field: pressing "Place order" twice gives one order),
+item name and unit-price snapshots, subtotal, delivery fee, tax and total in
+cents, customer and delivery details, payment status and method, tracking,
+private notes, a status history, and `stockReserved`. Hooks in `hooks.ts`
+number new orders, append history entries (with the admin's email, "Checkout"
+or "System") and put stock back once when an order moves to Cancelled or
+Refunded. Statuses and their customer-facing wording live in
+`src/lib/orders/status.ts`.
+
+**Locked fields**: items, money fields, order number, history, paid date, stock
+flag, payment method and the customer's note have field access
+`update: () => false`. Payload checks that before the hooks run, so the hooks
+can still write them, but nobody can change them through the admin or API.
+
+**Stock without transactions**: the SQLite adapter runs without transactions
+here, so step 7 is one conditional update per product
+(`inventory = inventory - n WHERE inventory >= n`, through
+`payload.db.updateOne` with `$inc`). If a later line or the order insert
+fails, the lines already taken are given back.
+
+**Payment seam** (`src/lib/payments/`): a `PaymentProvider` has
+`startPayment({ order, confirmationUrl })` and returns either `none` (manual:
+show the instructions) or a `redirect` URL (Stripe Checkout in Phase 3). The
+order is created first, unpaid, so a failed or abandoned payment never loses
+the order.
+
+**Admin pieces** (`src/components/admin/`): `OrdersOverview` (dashboard tiles
+and latest orders, a Server Component using the Local API),
+`CustomerLinkField` (copyable order link), `HistoryRowLabel` and
+`OrderItemRowLabel` (row titles). They are registered by path in the config;
+run `npm run generate:importmap` after adding one.
+
+## Access control: who can see what
+
+Rules live in `src/access/index.ts` and are attached to each collection (the
+ecommerce plugin composes its own rules for carts, orders, addresses and
+transactions from the same functions). Payload applies them to every **admin** and **REST/GraphQL** request.
+
+Customers see their order through `/orders/<token>` only: the page loads the
+order on the server by its token, and the token itself is readable by admins
+only (field access).
+
+| Collection                        | Read                                                              | Create / update / delete                                                                                              |
+| --------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Products                          | Everyone: **published only**. Admins: all                         | Admins                                                                                                                |
+| Collections, Media, Site settings | Everyone                                                          | Admins                                                                                                                |
+| Users                             | Admins: all. A logged-in user: only themselves. Visitors: nobody  | Admins (a user may edit their own account, but never their `roles`)                                                   |
+| Carts                             | Admins, the owning customer, or a guest holding the cart's secret | Anyone may create a cart (the plugin's default; unused: the bag is a cookie)                                          |
+| Orders                            | Admins, or the owning customer (guest orders have none)           | Nobody creates through the API (only the checkout, via the Local API); admins update and delete, except locked fields |
+| Delivery options                  | Everyone: **active only**. Admins: all                            | Admins                                                                                                                |
+| Checkout settings                 | Everyone (the checkout needs them)                                | Admins                                                                                                                |
+| Addresses                         | Admins, or the owning customer                                    | Logged-in users create; owners edit                                                                                   |
+| Transactions                      | Admins                                                            | Admins (the payment adapter, Phase 3)                                                                                 |
+
+The first account created on an empty database automatically becomes an admin
+(`ensureFirstUserIsAdmin` in `Users.ts`), so the "Create first user" screen
+gives you a working admin login.
+
+### The storefront visibility rule
+
+**The Local API skips access control by default.** So the storefront's queries
+must filter explicitly. Every product query in `src/lib/queries.ts` goes
+through one function:
+
+```ts
+visibleProductsWhere(...extra) =
+  _status = 'published' AND category.visible = true AND ...extra
+```
+
+`category.visible` uses dot notation, which Payload turns into a SQL JOIN on
+the related collection. A product is shown only if it is published **and** its
+collection is visible. Unticking "Visible" on a collection hides the whole
+collection and every product in it, without unpublishing anything.
+
+`tests/int/storefront-queries.int.spec.ts` checks this rule; removing it makes
+five tests fail.
+
+## Images
+
+Uploads go to the `Media` collection (`src/collections/Media.ts`):
+
+- The original is capped at 2400 px on its longest side (never enlarged).
+- Payload generates WebP copies at upload time: `thumbnail` 300×300 (admin
+  lists, gallery thumbnails), `card` 640×800 (product cards) and `large` 1280
+  wide (product page). `mediaUrl(media, size)` picks one, falling back to the
+  original.
+- **Alt text is required**, labelled "Description for screen readers".
+- A **focal point** can be set in the admin so cropping keeps the subject.
+- Pages render images with `next/image`, which serves a size that fits the
+  screen and lazy-loads below-the-fold images. `next.config.ts` only allows
+  images from `/api/media/file/**`.
+
+Files live in `media/` locally (git-ignored). For hosting, a storage adapter
+(e.g. S3 or Vercel Blob) can replace the folder without code changes in pages.
+
+## Styling
+
+- **Tailwind CSS 4**, configured in CSS rather than a JS config file:
+  `src/app/(frontend)/styles.css` defines the design tokens in `@theme`
+  (colours `page`, `surface`, `ink`, `muted`, `line`, fonts, card shadow) and a
+  few component classes (`.btn`, `.btn-outline`, `.container-page`, `.eyebrow`,
+  `.rich-text`).
+- The **accent colour comes from Site settings**: the layout sets
+  `--brand-accent` on `<html>`, and `@theme inline` maps Tailwind's `accent`
+  colour to it, so `bg-accent`/`text-accent` follow whatever the admin picks.
+- `cn()` (`src/lib/cn.ts`) merges class names and resolves Tailwind conflicts.
+- Mobile first: product grids are 2 columns on phones, 3 on tablets, 4 on
+  desktops.
 
 ## Testing
 
-`python manage.py test` runs `catalog/tests.py` (30 tests): models and validation, image processing (resize,
-PNG transparency, file deletion), template filters (including HTML escaping), every storefront view
-(visibility rules, 404s, sorting, search) and admin smoke tests. Tests use a throwaway database and a temporary
-`MEDIA_ROOT`.
+| Suite                                                 | Tool       | Database               | What it covers                                                                |
+| ----------------------------------------------------- | ---------- | ---------------------- | ----------------------------------------------------------------------------- |
+| `tests/int/catalog.int.spec.ts`                       | Vitest     | none                   | Price formatting, sort/page parsing, stock, sale, WhatsApp links, image sizes |
+| `tests/int/access.int.spec.ts`                        | Vitest     | `online-store.test.db` | Roles, first-user admin, draft visibility, who can edit what                  |
+| `tests/int/storefront-queries.int.spec.ts`            | Vitest     | `online-store.test.db` | The visibility rule, sorting, pagination, featured fallback, search           |
+| `tests/int/cart.int.spec.ts`                          | Vitest     | none                   | Cart cookie format and edits, bag pricing and stock notes                     |
+| `tests/int/checkout-rules.int.spec.ts`                | Vitest     | none                   | Delivery eligibility, fees, ZIP areas, checkout form validation, US helpers   |
+| `tests/int/orders.int.spec.ts`                        | Vitest     | `online-store.test.db` | `placeOrder()`: prices, numbering, idempotency, delivery rules, stock, cancel |
+| `tests/int/order-admin.int.spec.ts`                   | Vitest     | `online-store.test.db` | What admins can change on an order, locked fields, who can read orders        |
+| `tests/e2e/frontend.e2e.spec.ts`, `admin.e2e.spec.ts` | Playwright | your `online-store.db` | Smoke tests of the store and admin in a real browser                          |
+| `tests/e2e/checkout.e2e.spec.ts`                      | Playwright | your `online-store.db` | Product → bag → checkout → order page → admin status change                   |
+
+Integration tests set `DATABASE_URL` to a separate file in `vitest.config.mts`
+and delete it before each run (`tests/globalSetup.ts`), so they can never touch
+the store's data. The e2e tests use the dev server and your local database;
+they add and remove throwaway admin logins, two test products, a test pickup
+option and the orders they place (`tests/helpers/shopData.ts`). They run one
+file at a time, because SQLite allows one writer at a time, and the test
+processes skip Payload's schema push (the dev server already does it).
+
+## Database changes during development
+
+In development, Payload's SQLite adapter **pushes** schema changes
+automatically: add a field, save, and the table is altered when the dev server
+reloads. This is convenient but can drop data when a field is renamed or
+removed.
+
+Before the store holds real data (Phase 5), the project will switch to
+**migrations** (`npm run payload migrate:create`, committed to git, applied with
+`npm run payload migrate`), so every schema change is reviewed and repeatable.
+
+## Known limitations
+
+Phase 2's are listed in [phases/PHASE-2.md](phases/PHASE-2.md#known-limitations)
+(no order emails yet, stock without transactions, drafts and open forms can
+overwrite stock). From Phase 1:
+
+- **Products in hidden collections are still readable through the REST API**
+  (`/api/products`) if someone knows to look. The storefront never shows them,
+  and drafts stay hidden everywhere. If a hidden collection ever needs to be
+  secret, extend `adminOrPublishedStatus` with the collection check.
+- Search uses SQL `LIKE` (substring match). Fine for hundreds of products; a
+  large catalog would move to SQLite FTS or a search service.
+- Placeholder photos come from `src/seed/images.ts` (drawn shapes). Replace
+  them with real photos in the admin.
