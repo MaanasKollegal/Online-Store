@@ -70,9 +70,16 @@ type Props = {
   subtotal: number
   lines: CheckoutSummaryLine[]
   deliveryOptions: CheckoutDeliveryOption[]
-  /** From Checkout settings: how to pay until card payments arrive. */
+  /** From Checkout settings: how "Pay after ordering" works. */
   paymentInstructions: string
+  /**
+   * Ways to pay on offer, in display order; the first is preselected.
+   * Worked out on the server (Checkout settings + whether Stripe keys exist).
+   */
+  paymentMethods: PaymentChoice[]
 }
+
+type PaymentChoice = 'stripe' | 'manual'
 
 const DEFAULT_STATE = 'CA'
 
@@ -95,6 +102,7 @@ export function CheckoutForm({
   lines,
   deliveryOptions,
   paymentInstructions,
+  paymentMethods,
 }: Props) {
   const [state, formAction, pending] = useActionState(placeOrderAction, initialCheckoutState)
   const values = state.values ?? {}
@@ -136,6 +144,14 @@ export function CheckoutForm({
     null
   const fee = selected ? deliveryFee(selected, subtotal) : null
   const total = subtotal + (fee ?? 0)
+
+  // ---- Payment ----
+  const [payment, setPayment] = useState<PaymentChoice>(() =>
+    paymentMethods.includes(values.paymentMethod as PaymentChoice)
+      ? (values.paymentMethod as PaymentChoice)
+      : (paymentMethods[0] ?? 'manual'),
+  )
+  const payByCard = payment === 'stripe'
 
   // Address: needed for shipping and drop-off. Without JavaScript (and while
   // nothing is selected) it's always shown, so a plain form post can work.
@@ -401,13 +417,34 @@ export function CheckoutForm({
 
         {/* ---- Payment ---- */}
         <Section title="Payment" step={showAddress ? 5 : 4}>
-          <div className="rounded-[10px] border border-line bg-page p-4">
-            <p className="font-semibold">Pay after ordering</p>
-            <p className="mt-1 text-muted">{paymentInstructions}</p>
-            <p className="mt-2 text-sm text-muted">
-              No card details are needed and nothing is charged online.
-            </p>
-          </div>
+          {paymentMethods.length > 1 ? (
+            <fieldset aria-describedby={errors.paymentMethod ? 'paymentMethod-error' : undefined}>
+              <legend className="sr-only">How would you like to pay?</legend>
+              <ul className="space-y-3">
+                {paymentMethods.map((method) => (
+                  <PaymentOptionRow
+                    key={method}
+                    method={method}
+                    checked={payment === method}
+                    onSelect={() => setPayment(method)}
+                    paymentInstructions={paymentInstructions}
+                  />
+                ))}
+              </ul>
+              {errors.paymentMethod && (
+                <p id="paymentMethod-error" className="mt-2 text-sm text-danger">
+                  {errors.paymentMethod}
+                </p>
+              )}
+            </fieldset>
+          ) : (
+            <>
+              <input type="hidden" name="paymentMethod" value={payment} />
+              <div className="rounded-[10px] border border-line bg-page p-4">
+                <PaymentOptionText method={payment} paymentInstructions={paymentInstructions} />
+              </div>
+            </>
+          )}
         </Section>
 
         {/* Hidden fields: the total the customer is agreeing to, and this checkout's ID. */}
@@ -421,16 +458,98 @@ export function CheckoutForm({
             disabled={pending}
             aria-disabled={pending}
           >
-            {pending ? 'Placing your order…' : `Place order · ${formatPrice(total)}`}
+            {payByCard
+              ? pending
+                ? 'Opening secure payment…'
+                : `Continue to payment · ${formatPrice(total)}`
+              : pending
+                ? 'Placing your order…'
+                : `Place order · ${formatPrice(total)}`}
           </button>
           <p className="mt-3 text-sm text-muted">
-            By placing your order you agree to pay {formatPrice(total)} as described above.
+            {payByCard
+              ? `Your order is saved, then Stripe's secure page opens to take ${formatPrice(total)}. If you leave that page, you can pay later from your order page.`
+              : `By placing your order you agree to pay ${formatPrice(total)} as described above.`}
           </p>
         </div>
       </form>
 
       <OrderSummary lines={lines} subtotal={subtotal} fee={fee} total={total} />
     </div>
+  )
+}
+
+// -----------------------------------------------------------------------------
+// Payment options
+// -----------------------------------------------------------------------------
+
+function PaymentOptionText({
+  method,
+  paymentInstructions,
+}: {
+  method: PaymentChoice
+  paymentInstructions: string
+}) {
+  if (method === 'stripe') {
+    return (
+      <>
+        <span className="block font-semibold">Pay by card now</span>
+        <span className="mt-1 block text-muted">
+          Stripe&apos;s secure page opens after this step. Visa, Mastercard, American Express, and
+          Apple Pay or Google Pay where your device supports them.
+        </span>
+        <span className="mt-2 block text-sm text-muted">
+          Your card details go to Stripe only; this site never sees them.
+        </span>
+      </>
+    )
+  }
+  return (
+    <>
+      <span className="block font-semibold">Pay after ordering</span>
+      <span className="mt-1 block text-muted">{paymentInstructions}</span>
+      <span className="mt-2 block text-sm text-muted">
+        No card details are needed and nothing is charged online.
+      </span>
+    </>
+  )
+}
+
+function PaymentOptionRow({
+  method,
+  checked,
+  onSelect,
+  paymentInstructions,
+}: {
+  method: PaymentChoice
+  checked: boolean
+  onSelect: () => void
+  paymentInstructions: string
+}) {
+  const id = `payment-${method}`
+  return (
+    <li>
+      <label
+        htmlFor={id}
+        className={cn(
+          'flex cursor-pointer gap-3 rounded-[10px] border bg-surface p-4 transition',
+          checked ? 'border-accent ring-2 ring-accent/30' : 'border-line hover:border-muted',
+        )}
+      >
+        <input
+          id={id}
+          type="radio"
+          name="paymentMethod"
+          value={method}
+          checked={checked}
+          onChange={onSelect}
+          className="mt-1 size-4 accent-accent"
+        />
+        <span className="flex-1">
+          <PaymentOptionText method={method} paymentInstructions={paymentInstructions} />
+        </span>
+      </label>
+    </li>
   )
 }
 

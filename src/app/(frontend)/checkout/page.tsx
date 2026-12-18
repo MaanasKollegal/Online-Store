@@ -8,6 +8,8 @@ import { CheckoutForm } from '@/components/checkout/CheckoutForm'
 import { toCheckoutDeliveryOption, type CheckoutSummaryLine } from '@/components/checkout/shared'
 import { getPricedCart } from '@/lib/cart/server'
 import { asMedia, mediaUrl } from '@/lib/media'
+import { availablePaymentMethods } from '@/lib/payments/options'
+import { cardPaymentsAvailable } from '@/lib/payments/stripe/config'
 import { getActiveDeliveryMethods, getCheckoutSettings } from '@/lib/queries'
 
 export const metadata: Metadata = {
@@ -26,7 +28,8 @@ export const metadata: Metadata = {
  *   - the active delivery options, reduced to the fields the browser needs
  *     for the live rules (pickup instructions stay on the server until the
  *     order is placed);
- *   - the payment instructions from Checkout settings;
+ *   - the ways to pay (Checkout settings, and card only if Stripe keys are
+ *     set up) and the pay-after-ordering instructions;
  *   - a fresh random `checkoutId`, so pressing "Place order" twice returns
  *     the same order instead of creating two (see placeOrder.ts).
  *
@@ -83,7 +86,8 @@ export default async function CheckoutPage() {
         subtotal={cart.subtotal}
         lines={lines}
         deliveryOptions={methods.map(toCheckoutDeliveryOption)}
-        paymentInstructions={settings.paymentInstructions}
+        paymentInstructions={settings.paymentInstructions ?? ''}
+        paymentMethods={availablePaymentMethods(settings.paymentOptions, cardPaymentsAvailable())}
       />
     </div>
   )
