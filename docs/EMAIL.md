@@ -130,6 +130,14 @@ the Email log says why.
 - **No SMTP at all.** Leave `SMTP_HOST` out and watch the terminal: each email
   shows up as `Email attempted without being configured. To: …, Subject: …`.
 
+### Protection against spam
+
+Order emails go to whatever address a shopper types, so the checkout limits
+(at most 3 unpaid orders per email, 5 orders per network per hour, and a
+store-wide brake) stop anyone using your store to email strangers, and names
+and addresses can't contain web links. See
+[SECURITY-CHECKOUT.md](SECURITY-CHECKOUT.md).
+
 ## 5. The Email log
 
 **Admin → Orders → Email log** lists every order email, newest first:

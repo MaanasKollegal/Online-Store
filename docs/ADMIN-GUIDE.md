@@ -160,6 +160,13 @@ you have a product open in another tab, or an unpublished draft of it, saving
 or publishing it can put the old number back. Reload the product before
 changing its stock.
 
+**Fake orders**: the checkout limits how many orders one email address
+(3 unpaid at a time, 5 a day) and one network (5 an hour) can place, and
+pauses new orders if 30 unpaid ones pile up within 24 hours. If shoppers say
+checkout is paused, look for a burst of odd orders, set them to **Cancelled**
+(their stock comes back and checkout re-opens at once). See
+[SECURITY-CHECKOUT.md](SECURITY-CHECKOUT.md#if-the-store-wide-brake-trips).
+
 ## Delivery options
 
 ![Delivery option](screenshots/admin-delivery-option-edit.jpg)

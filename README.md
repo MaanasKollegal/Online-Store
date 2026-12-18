@@ -172,6 +172,9 @@ docs/
   real emails over SMTP (Gmail, Resend, SendGrid), testing, the Email log.
 - [docs/phases/PHASE-4.md](docs/phases/PHASE-4.md): Phase 4 summary (order
   emails), how it was checked, open questions.
+- [docs/SECURITY-CHECKOUT.md](docs/SECURITY-CHECKOUT.md): how the bag,
+  checkout, card payments and order emails are protected from abuse, the
+  checkout limits, and what to do if the store-wide brake trips.
 
 ## Troubleshooting
 
