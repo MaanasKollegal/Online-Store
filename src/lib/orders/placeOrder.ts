@@ -13,7 +13,8 @@
  *
  * Steps:
  *   1. validate the form (zod schema shared with the browser); if this
- *      checkout was already turned into an order (double submit), return it
+ *      checkout was already turned into an order (double submit), return it,
+ *      but only to the same email address (see checkoutTakenByAnotherShopper)
  *   2. check the store is taking orders (Checkout settings)
  *   3. price the bag from the database; refuse if anything changed
  *   4. check the delivery option applies to this address and bag
@@ -60,6 +61,7 @@ export type PlaceOrderErrorCode =
   | 'cart_changed' // stock, availability or limits changed: review the bag
   | 'total_changed' // the total differs from what the customer saw
   | 'out_of_stock' // someone bought the last one a moment ago
+  | 'already_placed' // this checkout ID already made an order for another email
   | 'error' // anything unexpected (logged)
 
 export type PlaceOrderResult =
@@ -103,6 +105,18 @@ export async function placeOrder(
     return fail('invalid', 'Please check the highlighted fields.', parsed.fieldErrors)
   }
   const input = parsed.data
+
+  // SECURITY: a checkout ID only brings back an order for the shopper who
+  // placed it. The ID is random per checkout page, but if one ever leaked (a
+  // cached or shared copy of the page, a browser extension), whoever sent it
+  // with a different email would otherwise be taken to that customer's
+  // private order page. A real double submit always repeats the same email.
+  if (await checkoutTakenByAnotherShopper(payload, input.checkoutId, input.email)) {
+    return fail(
+      'already_placed',
+      'An order was already placed from this checkout page. To place another one, reload the page and try again.',
+    )
+  }
 
   // Same checkout submitted again (double click, browser retry)? Return the
   // order it already created instead of making a second one.
@@ -264,7 +278,7 @@ export async function placeOrder(
     await releaseReserved(req, reserved, inTransaction)
     // Lost a race with an identical submission of this same checkout? Then
     // that one created the order: return it (its stock is already reserved).
-    const winner = await findOrderByCheckoutId(payload, input.checkoutId)
+    const winner = await findOrderByCheckoutId(payload, input.checkoutId, input.email)
     if (winner) {
       return { ok: true, order: winner, payment: await startPaymentFor(payload, winner, serverUrl) }
     }
@@ -339,8 +353,15 @@ async function releaseReserved(req: PayloadRequest, lines: PricedLine[], inTrans
 /** Order data before the hook adds `orderNumber` and `accessToken`. */
 type NewOrder = Omit<RequiredDataFromCollectionSlug<'orders'>, 'orderNumber' | 'accessToken'>
 
-/** The order a checkout already created, if any. */
-async function findOrderByCheckoutId(payload: Payload, checkoutId: string): Promise<Order | null> {
+/**
+ * The order a checkout already created, if any. With `email`, only an order
+ * placed with that email counts (see checkoutTakenByAnotherShopper()).
+ */
+async function findOrderByCheckoutId(
+  payload: Payload,
+  checkoutId: string,
+  email?: string,
+): Promise<Order | null> {
   const { docs } = await payload.find({
     collection: 'orders',
     where: { checkoutId: { equals: checkoutId } },
@@ -348,8 +369,27 @@ async function findOrderByCheckoutId(payload: Payload, checkoutId: string): Prom
     depth: 0,
     pagination: false,
   })
-  return docs[0] ?? null
+  const order = docs[0] ?? null
+  if (order && email !== undefined && !sameEmail(order.customerEmail, email)) return null
+  return order
 }
+
+/**
+ * True when this checkout ID already made an order for a DIFFERENT email.
+ * Compared case-insensitively: the form schema lower-cases input, but an
+ * admin may have retyped the address on the order since.
+ */
+async function checkoutTakenByAnotherShopper(
+  payload: Payload,
+  checkoutId: string,
+  email: string,
+): Promise<boolean> {
+  const order = await findOrderByCheckoutId(payload, checkoutId)
+  return order !== null && !sameEmail(order.customerEmail, email)
+}
+
+const sameEmail = (a: string | null | undefined, b: string): boolean =>
+  (a ?? '').trim().toLowerCase() === b.trim().toLowerCase()
 
 /**
  * Create the order. The `beforeValidate` hook assigns the next order number;
