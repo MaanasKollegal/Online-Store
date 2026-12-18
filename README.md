@@ -115,8 +115,9 @@ The first time you run the e2e tests, install the browser with
 GitHub Actions checks every push to `main` / `feature/**` and every pull
 request, on **Linux and Windows** with **Node 22, 24 and 26**: formatting,
 lint, typecheck, Vitest, the seed script, a production build, and Playwright
-against that build. Pull request titles must be Conventional Commits, and
-Dependabot opens weekly dependency update PRs.
+against that build. CodeQL scans the code for security problems, pull request
+titles must be Conventional Commits, and Dependabot opens weekly dependency
+update PRs.
 
 Results show on each pull request and on the
 [Actions tab](https://github.com/MaanasKollegal/Online-Store/actions). How it
@@ -158,6 +159,7 @@ docs/
 .github/
   workflows/ci.yml         CI: format, lint, types, tests, build (Linux + Windows)
   workflows/pr-title.yml   Checks PR titles follow Conventional Commits
+  workflows/codeql.yml     Security scan of the source code (CodeQL)
   dependabot.yml           Weekly dependency update PRs
   pull_request_template.md Pre-filled PR description
 ```

@@ -11,6 +11,8 @@ Files involved:
 | ---------------------------------- | ------------------------------------------------------------ |
 | `.github/workflows/ci.yml`         | The main pipeline: format, lint, types, tests, build.        |
 | `.github/workflows/pr-title.yml`   | Checks pull request titles follow Conventional Commits.      |
+| `.github/workflows/codeql.yml`     | Security scan of the source code (CodeQL).                   |
+| `.github/codeql/codeql-config.yml` | Which files CodeQL skips.                                    |
 | `.github/dependabot.yml`           | Weekly dependency update pull requests.                      |
 | `.github/pull_request_template.md` | Pre-fills the description of every new pull request.         |
 | `.gitattributes`                   | Keeps LF line endings on Windows (Prettier needs them).      |
@@ -157,7 +159,24 @@ for example `feat(cart): add delivery options`. Allowed types: `feat`, `fix`,
 (see [CONTRIBUTING.md](../CONTRIBUTING.md)). Edit the title and the check
 re-runs on its own; no push needed.
 
-## Dependabot
+## CodeQL (security scanning)
+
+`codeql.yml` runs GitHub's CodeQL analysis on the TypeScript/JavaScript source,
+on the same pushes and pull requests as CI, plus every Monday morning on
+`main` (so new vulnerability patterns are checked against unchanged code). It
+reads the code without running it, looking for things like cross-site
+scripting, injection, open redirects, unsafe regular expressions and leaked
+secrets. It uses the `security-extended` query suite, which matters once the
+store handles orders, addresses and payments.
+
+- Results appear on pull requests as a **CodeQL** check with annotations on
+  the changed lines, and in full under the repository's **Security** tab →
+  **Code scanning**, each with an explanation and how to fix it.
+- A finding you've checked and judged harmless can be dismissed there ("False
+  positive" or "Used in tests"), with a reason.
+- Generated files and `tests/` are skipped (`.github/codeql/codeql-config.yml`).
+- This is CodeQL's "advanced setup" (a workflow file in the repo). Don't also
+  turn on "default setup" in Settings → Code security; GitHub allows only one.
 
 `.github/dependabot.yml` makes GitHub open pull requests that update
 dependencies, every Monday at 6 AM Pacific:
@@ -199,6 +218,7 @@ classic branch protection rule"):
 3. Enable **Require status checks to pass**, then add:
    - `CI result`
    - `Conventional Commit title`
+   - `Analyze (javascript-typescript)` (CodeQL; optional but recommended)
 4. Enable **Require branches to be up to date before merging** (optional:
    stricter, but means re-running CI after every merge into the target).
 5. Enable **Block force pushes**.
