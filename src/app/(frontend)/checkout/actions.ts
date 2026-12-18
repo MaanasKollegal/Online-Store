@@ -12,8 +12,8 @@
  *
  *   1. read the bag from the cookie (never from the form),
  *   2. call placeOrder() with the submitted form,
- *   3. on success: empty the bag and go to the order page (or the payment
- *      provider's page, from Phase 3),
+ *   3. on success: empty the bag and go to the order page, or to Stripe's
+ *      payment page for card orders,
  *   4. on failure: hand the messages and the typed values back to the form.
  *
  * Works with and without JavaScript: with JS the form shows the returned
@@ -61,6 +61,11 @@ export async function placeOrderAction(
     // inside a try/catch. In a Server Action it becomes a client-side
     // navigation (or a 303 redirect for a no-JavaScript form post).
     if (result.payment.kind === 'redirect') redirect(result.payment.url)
+    // Card payment page couldn't be opened: the order is saved, and its page
+    // explains and offers "Pay now".
+    if (result.payment.kind === 'failed') {
+      redirect(`/orders/${result.order.accessToken}?placed=1&payment=failed`)
+    }
     redirect(`/orders/${result.order.accessToken}?placed=1`)
   }
 
