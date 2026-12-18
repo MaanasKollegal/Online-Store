@@ -16,16 +16,17 @@ _Admin_. Accounts with only the _Customer_ role can't open the admin.
 
 ## The menu
 
-| Group    | Item                  | What it's for                                               |
-| -------- | --------------------- | ----------------------------------------------------------- |
-| Catalog  | **Collections**       | Clothing, Sauces, Jewelry: the sections of the shop         |
-| Catalog  | **Media**             | Every uploaded photo                                        |
-| Catalog  | **Products**          | Everything for sale                                         |
-| Settings | **Users**             | Admin logins                                                |
-| Settings | **Site settings**     | Store name, logo, colours, home page and contact details    |
-| Orders   | **Delivery options**  | Shipping, local drop-off and pickup: fees and where they go |
-| Orders   | **Orders**            | Every order placed in the shop                              |
-| Orders   | **Checkout settings** | Pause orders, card or pay-later, payment instructions       |
+| Group    | Item                  | What it's for                                                                    |
+| -------- | --------------------- | -------------------------------------------------------------------------------- |
+| Catalog  | **Collections**       | Clothing, Sauces, Jewelry: the sections of the shop                              |
+| Catalog  | **Media**             | Every uploaded photo                                                             |
+| Catalog  | **Products**          | Everything for sale                                                              |
+| Settings | **Users**             | Admin logins                                                                     |
+| Settings | **Site settings**     | Store name, logo, colours, home page and contact details                         |
+| Orders   | **Delivery options**  | Shipping, local drop-off and pickup: fees and where they go                      |
+| Orders   | **Orders**            | Every order placed in the shop                                                   |
+| Orders   | **Email log**         | Every order email: sent, failed, or not sent and why                             |
+| Orders   | **Checkout settings** | Pause orders, card or pay-later, payment instructions, where new-order alerts go |
 
 The dashboard (the first screen after login) starts with **Orders at a
 glance**: how many orders are new, being prepared or ready, shipped, and not
@@ -133,6 +134,14 @@ Every change is saved on the _History_ tab with the time and who made it.
 The customer sees the status in friendlier words (New = "Received",
 Preparing = "Being prepared", Completed = "Delivered").
 
+**Emails go out by themselves** (once email is set up, see
+[Order emails](#order-emails)): the customer gets one when the order is
+placed or paid by card, when you mark a pay-after order **Paid**, when you set
+**Ready for pickup / drop-off** or **Shipped**, and when you **cancel** it.
+Add the tracking link _before_ (or in the same save as) setting **Shipped**,
+so the shipping email includes it. The order's _Emails_ tab lists what was
+sent.
+
 **The customer's order page**: the sidebar's **Customer's order link** opens
 it; the copy button copies it so you can text or email it. Anyone with the
 link can see the order, so send it only to the customer.
@@ -186,6 +195,10 @@ greyed out with the reason ("Only delivers to CA.").
   after ordering. See [Card payments](#card-payments).
 - **Pay-after-ordering instructions**: shown at checkout and on the order page
   until the order is marked paid. Say how you'll collect payment.
+- **Order emails** (a status box): whether emails are really being sent, or
+  only printed on the computer running the shop. See [Order emails](#order-emails).
+- **Send new-order alerts to**: where your "New order" emails go. Empty: the
+  contact email from Site settings.
 - **Most of one item per order**: a cap on top of stock (default 10).
 - **First order number**: used only before the first order (default 1001).
 
@@ -218,6 +231,33 @@ What changes for you:
 
 While testing, Stripe is in test mode: use the test card
 4242 4242 4242 4242, and no real money moves.
+
+## Order emails
+
+![An order's Emails tab](screenshots/admin-order-emails.jpg)
+
+The shop emails customers about their order, and emails you about each new
+order. Which email goes out when is listed in [EMAIL.md](EMAIL.md#1-which-emails-go-out-and-when).
+Each kind goes to a customer only once per order, so saving an order again is
+always safe.
+
+Sending real emails needs a one-time technical step: an email account's SMTP
+settings in `.env` ([EMAIL.md](EMAIL.md#2-send-real-emails-smtp)). Until then,
+**Checkout settings → Order emails** says "Not set up" and emails are only
+printed in the terminal.
+
+**Did the customer get it?** Open the order → _Emails_ tab, or **Orders →
+Email log** for all orders:
+
+- **Sent**: the mail server accepted it.
+- **Failed**: the mail server refused it. The _Detail_ column shows why
+  (often a wrong password in `.env`). It isn't retried, so contact the
+  customer yourself.
+- **Not sent**: the reason is in _Detail_. Usually a test address
+  (`@example.com`, used by the sample orders), or no address for your
+  new-order alert.
+
+![Email log](screenshots/admin-email-log.jpg)
 
 ## Backups
 
