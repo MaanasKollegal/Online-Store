@@ -78,6 +78,7 @@ export interface Config {
     media: Media;
     users: User;
     'delivery-methods': DeliveryMethod;
+    'order-emails': OrderEmail;
     addresses: Address;
     products: Product;
     carts: Cart;
@@ -88,12 +89,17 @@ export interface Config {
     'payload-preferences': PayloadPreference;
     'payload-migrations': PayloadMigration;
   };
-  collectionsJoins: {};
+  collectionsJoins: {
+    orders: {
+      emails: 'order-emails';
+    };
+  };
   collectionsSelect: {
     categories: CategoriesSelect<false> | CategoriesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
     'delivery-methods': DeliveryMethodsSelect<false> | DeliveryMethodsSelect<true>;
+    'order-emails': OrderEmailsSelect<false> | OrderEmailsSelect<true>;
     addresses: AddressesSelect<false> | AddressesSelect<true>;
     products: ProductsSelect<false> | ProductsSelect<true>;
     carts: CartsSelect<false> | CartsSelect<true>;
@@ -387,156 +393,22 @@ export interface DeliveryMethod {
   createdAt: string;
 }
 /**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "addresses".
- */
-export interface Address {
-  id: number;
-  customer?: (number | null) | User;
-  firstName?: string | null;
-  lastName?: string | null;
-  addressLine1?: string | null;
-  addressLine2?: string | null;
-  city?: string | null;
-  state?:
-    | (
-        | 'AL'
-        | 'AK'
-        | 'AZ'
-        | 'AR'
-        | 'CA'
-        | 'CO'
-        | 'CT'
-        | 'DE'
-        | 'DC'
-        | 'FL'
-        | 'GA'
-        | 'HI'
-        | 'ID'
-        | 'IL'
-        | 'IN'
-        | 'IA'
-        | 'KS'
-        | 'KY'
-        | 'LA'
-        | 'ME'
-        | 'MD'
-        | 'MA'
-        | 'MI'
-        | 'MN'
-        | 'MS'
-        | 'MO'
-        | 'MT'
-        | 'NE'
-        | 'NV'
-        | 'NH'
-        | 'NJ'
-        | 'NM'
-        | 'NY'
-        | 'NC'
-        | 'ND'
-        | 'OH'
-        | 'OK'
-        | 'OR'
-        | 'PA'
-        | 'RI'
-        | 'SC'
-        | 'SD'
-        | 'TN'
-        | 'TX'
-        | 'UT'
-        | 'VT'
-        | 'VA'
-        | 'WA'
-        | 'WV'
-        | 'WI'
-        | 'WY'
-      )
-    | null;
-  postalCode?: string | null;
-  country: 'US';
-  phone?: string | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * Everything for sale. Save as draft while you work; click Publish to show it in the store.
+ * Every email about an order: sent, failed, or not sent (and why). Filled in automatically.
  *
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "products".
+ * via the `definition` "order-emails".
  */
-export interface Product {
+export interface OrderEmail {
   id: number;
-  title: string;
+  order?: (number | null) | Order;
+  kind: 'confirmation' | 'payment' | 'ready' | 'shipped' | 'cancelled' | 'new_order';
+  result: 'sent' | 'failed' | 'skipped';
+  to?: string | null;
+  subject?: string | null;
   /**
-   * One or two lines shown under the name on the product page.
+   * Why it was not sent, or the error from the mail server.
    */
-  shortDescription?: string | null;
-  /**
-   * Full details: materials, ingredients, care, sizing.
-   */
-  description?: {
-    root: {
-      type: string;
-      children: {
-        type: any;
-        version: number;
-        [k: string]: unknown;
-      }[];
-      direction: ('ltr' | 'rtl') | null;
-      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
-      indent: number;
-      version: number;
-    };
-    [k: string]: unknown;
-  } | null;
-  /**
-   * The first photo is the main one. Drag rows to reorder.
-   */
-  gallery?:
-    | {
-        image: number | Media;
-        id?: string | null;
-      }[]
-    | null;
-  inventory?: number | null;
-  priceInUSDEnabled?: boolean | null;
-  priceInUSD?: number | null;
-  /**
-   * Optional. Fill in to show this item as on sale: the original price is shown crossed out.
-   */
-  compareAtPriceInUSD?: number | null;
-  /**
-   * When enabled, the slug will auto-generate from the title field on save and autosave.
-   */
-  generateSlug?: boolean | null;
-  slug: string;
-  category: number | Category;
-  featured?: boolean | null;
-  updatedAt: string;
-  createdAt: string;
-  deletedAt?: string | null;
-  _status?: ('draft' | 'published') | null;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "carts".
- */
-export interface Cart {
-  id: number;
-  items?:
-    | {
-        product?: (number | null) | Product;
-        quantity: number;
-        id?: string | null;
-      }[]
-    | null;
-  secret?: string | null;
-  customer?: (number | null) | User;
-  purchasedAt?: string | null;
-  status?: ('active' | 'purchased' | 'abandoned') | null;
-  subtotal?: number | null;
-  currency?: 'USD' | null;
+  detail?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -673,6 +545,14 @@ export interface Order {
         id?: string | null;
       }[]
     | null;
+  /**
+   * Sent automatically when the order is placed, paid, ready, shipped or cancelled. See docs/EMAIL.md.
+   */
+  emails?: {
+    docs?: (number | OrderEmail)[];
+    hasNextPage?: boolean;
+    totalDocs?: number;
+  };
   customer?: (number | null) | User;
   customerEmail: string;
   transactions?: (number | Transaction)[] | null;
@@ -696,6 +576,65 @@ export interface Order {
   accessToken: string;
   updatedAt: string;
   createdAt: string;
+}
+/**
+ * Everything for sale. Save as draft while you work; click Publish to show it in the store.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "products".
+ */
+export interface Product {
+  id: number;
+  title: string;
+  /**
+   * One or two lines shown under the name on the product page.
+   */
+  shortDescription?: string | null;
+  /**
+   * Full details: materials, ingredients, care, sizing.
+   */
+  description?: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
+        [k: string]: unknown;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  } | null;
+  /**
+   * The first photo is the main one. Drag rows to reorder.
+   */
+  gallery?:
+    | {
+        image: number | Media;
+        id?: string | null;
+      }[]
+    | null;
+  inventory?: number | null;
+  priceInUSDEnabled?: boolean | null;
+  priceInUSD?: number | null;
+  /**
+   * Optional. Fill in to show this item as on sale: the original price is shown crossed out.
+   */
+  compareAtPriceInUSD?: number | null;
+  /**
+   * When enabled, the slug will auto-generate from the title field on save and autosave.
+   */
+  generateSlug?: boolean | null;
+  slug: string;
+  category: number | Category;
+  featured?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+  deletedAt?: string | null;
+  _status?: ('draft' | 'published') | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -790,6 +729,101 @@ export interface Transaction {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "carts".
+ */
+export interface Cart {
+  id: number;
+  items?:
+    | {
+        product?: (number | null) | Product;
+        quantity: number;
+        id?: string | null;
+      }[]
+    | null;
+  secret?: string | null;
+  customer?: (number | null) | User;
+  purchasedAt?: string | null;
+  status?: ('active' | 'purchased' | 'abandoned') | null;
+  subtotal?: number | null;
+  currency?: 'USD' | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "addresses".
+ */
+export interface Address {
+  id: number;
+  customer?: (number | null) | User;
+  firstName?: string | null;
+  lastName?: string | null;
+  addressLine1?: string | null;
+  addressLine2?: string | null;
+  city?: string | null;
+  state?:
+    | (
+        | 'AL'
+        | 'AK'
+        | 'AZ'
+        | 'AR'
+        | 'CA'
+        | 'CO'
+        | 'CT'
+        | 'DE'
+        | 'DC'
+        | 'FL'
+        | 'GA'
+        | 'HI'
+        | 'ID'
+        | 'IL'
+        | 'IN'
+        | 'IA'
+        | 'KS'
+        | 'KY'
+        | 'LA'
+        | 'ME'
+        | 'MD'
+        | 'MA'
+        | 'MI'
+        | 'MN'
+        | 'MS'
+        | 'MO'
+        | 'MT'
+        | 'NE'
+        | 'NV'
+        | 'NH'
+        | 'NJ'
+        | 'NM'
+        | 'NY'
+        | 'NC'
+        | 'ND'
+        | 'OH'
+        | 'OK'
+        | 'OR'
+        | 'PA'
+        | 'RI'
+        | 'SC'
+        | 'SD'
+        | 'TN'
+        | 'TX'
+        | 'UT'
+        | 'VT'
+        | 'VA'
+        | 'WA'
+        | 'WV'
+        | 'WI'
+        | 'WY'
+      )
+    | null;
+  postalCode?: string | null;
+  country: 'US';
+  phone?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -827,6 +861,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'delivery-methods';
         value: number | DeliveryMethod;
+      } | null)
+    | ({
+        relationTo: 'order-emails';
+        value: number | OrderEmail;
       } | null)
     | ({
         relationTo: 'addresses';
@@ -1005,6 +1043,20 @@ export interface DeliveryMethodsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "order-emails_select".
+ */
+export interface OrderEmailsSelect<T extends boolean = true> {
+  order?: T;
+  kind?: T;
+  result?: T;
+  to?: T;
+  subject?: T;
+  detail?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "addresses_select".
  */
 export interface AddressesSelect<T extends boolean = true> {
@@ -1125,6 +1177,7 @@ export interface OrdersSelect<T extends boolean = true> {
         note?: T;
         id?: T;
       };
+  emails?: T;
   customer?: T;
   customerEmail?: T;
   transactions?: T;
@@ -1302,6 +1355,10 @@ export interface CheckoutSetting {
    */
   paymentInstructions: string;
   /**
+   * You get an email for each new order (pay-after orders when placed, card orders once paid). Empty: uses the contact email from Site settings.
+   */
+  orderNotificationEmail?: string | null;
+  /**
    * Caps how many of a single product one order can include (stock limits still apply).
    */
   maxQuantityPerItem: number;
@@ -1342,6 +1399,7 @@ export interface CheckoutSettingsSelect<T extends boolean = true> {
   pausedMessage?: T;
   paymentOptions?: T;
   paymentInstructions?: T;
+  orderNotificationEmail?: T;
   maxQuantityPerItem?: T;
   firstOrderNumber?: T;
   updatedAt?: T;

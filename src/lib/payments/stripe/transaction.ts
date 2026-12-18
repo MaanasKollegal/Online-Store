@@ -40,3 +40,23 @@ export function paymentTransaction<T>(
   )
   return result
 }
+
+/**
+ * Run a background database write (outside any transaction) in the same
+ * queue, so it never starts while a payment transaction holds SQLite's write
+ * lock. Without this, such a write fails at once with SQLITE_BUSY: the
+ * transaction took over the adapter's connection, and the fresh connection
+ * the adapter opens for everything else has no busy timeout.
+ *
+ * Used by the order emails (src/lib/email/notifications.ts), which write
+ * their log entries while a Stripe webhook may be paying another order. Keep
+ * `work` to database calls only: the queue waits for it.
+ */
+export function queuedWrite<T>(work: () => Promise<T>): Promise<T> {
+  const result = pending.then(work)
+  pending = result.then(
+    () => undefined,
+    () => undefined,
+  )
+  return result
+}

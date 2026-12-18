@@ -84,6 +84,7 @@ Category (admin label "Collection")      Product (from the ecommerce plugin)
 
 Media: uploaded images + alt text, generated sizes (thumbnail, card, large)
 Users: email/password login, roles: admin | customer
+OrderEmails ("Email log"): order ──► Order, kind, result, to, subject, detail
 SiteSettings (global): store name, logo, accent colour, home page text,
                        announcement, About text, email, WhatsApp, Instagram
 ```
@@ -247,7 +248,9 @@ The transaction includes the fresh order read, the status change, history
 and any inventory adjustment. A failed cancellation rolls all of them back.
 Each request sets the actor to Stripe. A local queue avoids competing for
 SQLite's write lock on the same event loop. Network calls stay outside the
-transaction. Other store writes keep the default adapter behavior.
+transaction. Other store writes keep the default adapter behavior, except
+the order emails' log writes, which join the same queue (`queuedWrite()`,
+see [Order emails](#order-emails)).
 
 **Webhook route**: reads the raw body (`request.text()`, needed for the
 signature), `stripe.webhooks.constructEvent()` with
@@ -262,6 +265,81 @@ test keeps them in step).
 cart subtotal and records `transactions`; our orders add a delivery fee and
 already exist before payment. Stripe is the payment record, and the order
 keeps the ids to find it.
+
+## Order emails
+
+Setup for the owner: [EMAIL.md](EMAIL.md). The code:
+
+```text
+src/lib/email/
+  config.ts         SMTP_* / EMAIL_FROM / EMAIL_REDIRECT_TO → Payload's nodemailer adapter, or none (console)
+  templates.ts      renderOrderEmail(kind, ctx) → { subject, html, text }; inline styles, every value escaped
+  notifications.ts  dueEmails() (pure rules), the per-order queue, sending, logging
+  log.ts            the Email log's result values: sent | failed | skipped
+src/collections/OrderEmails.ts         the Email log (one document per email)
+src/collections/Orders/hooks.ts        sendOrderEmails: afterChange → queueOrderEmails()
+src/lib/payments/stripe/fulfill.ts     after a payment transaction commits → notifyOrderPaid()
+src/components/admin/EmailStatusField  "Order emails" box in Checkout settings
+src/scripts/email-preview.ts           npm run email:preview
+```
+
+**Adapter.** `payload.config.ts` sets `email: emailAdapter()`. Without
+`SMTP_HOST` it returns `undefined`, so Payload uses its console adapter (logs
+"Email attempted without being configured" with the recipient and subject).
+It doesn't call `nodemailerAdapter()` without options, because that creates an
+Ethereal test account over the network on every start. `skipVerify: true`:
+a wrong password must not stop the store from starting; failures surface per
+email in the log.
+
+**Which email when.** `dueEmails(previous, current, logged)` is pure and
+unit-tested. Inputs: the order before the change (`null` on create), after
+it, and the kinds already in the Email log for the order.
+
+| Change                                                   | Due                                                                            |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Created, manual payment, not cancelled                   | `confirmation`, `new_order`                                                    |
+| Payment became Paid, Stripe order, not yet confirmed     | `confirmation` (says "paid by card"), `new_order`; `payment` logged as covered |
+| Payment became Paid, otherwise                           | `payment`                                                                      |
+| Status became `ready` / `shipped`                        | `ready` / `shipped`                                                            |
+| Status became `cancelled`, and a confirmation was logged | `cancelled`                                                                    |
+
+A kind that is already logged (sent, failed or skipped) is never due again,
+which makes repeats impossible: a webhook delivered twice, the return page
+and the webhook racing, or a second save with the same status. Customer
+addresses on reserved domains (`example.com`, `.test`, …) get every due email
+logged as skipped and nothing sent.
+
+**When it runs.** The Orders `afterChange` hook calls `queueOrderEmails()`
+without awaiting it: the checkout and admin saves return at once. Each order
+has its own promise chain (`queues`), so two quick saves are handled in order
+and the second sees what the first logged. The run re-reads the order (for
+content added since, e.g. a tracking number) and the two settings globals,
+sends with `payload.sendEmail()`, and logs each result. Errors are logged,
+never thrown. Tests call `flushOrderEmails()` to wait for the queues.
+
+**Not inside a transaction.** The hook skips writes made inside a database
+transaction (`typeof req.transactionID` is a string or number; when Payload
+has no transaction it leaves a resolved Promise there, so "truthy" is not
+enough). Those are the Stripe payment writes; `fulfill.ts` calls
+`notifyOrderPaid()` after `paymentTransaction()` commits, so an email never
+announces a payment that was rolled back.
+
+**Why a log collection, not a field on the order.** The first version stored
+`emailsSent` on the order. Writing it back needed `payload.update()`, which
+saves the whole document: when the owner saved a new status while an email
+was being sent, the background save restored the old status. The adapter's
+partial `updateOne` doesn't help on SQLite: it is an `INSERT … ON CONFLICT DO
+UPDATE`, and SQLite checks `NOT NULL` columns on the insert part first.
+Creating a separate document never touches the order. The order's **Emails**
+tab is a `join` field (`on: 'order'`), so it adds no column.
+
+**SQLite write lock.** A payment transaction takes over the adapter's
+connection (libsql hands it to the transaction), and the connection the
+adapter opens next has no busy timeout. A log write from the email queue
+during that time failed at once with `SQLITE_BUSY`. Log writes therefore go
+through `queuedWrite()` in `stripe/transaction.ts`, the same local queue that
+serialises payment transactions. Sending (the slow network part) stays
+outside that queue.
 
 ## Access control: who can see what
 
@@ -355,6 +433,7 @@ Files live in `media/` locally (git-ignored). For hosting, a storage adapter
 | `tests/int/stripe.int.spec.ts`                        | Vitest     | `online-store.test.db` | Stripe keys, sessions, card checkout, webhook, refunds (against a fake Stripe) |
 | `tests/e2e/checkout.e2e.spec.ts`                      | Playwright | your `online-store.db` | Product → bag → checkout → order page → admin status change                    |
 | `tests/e2e/card-payment.e2e.spec.ts`                  | Playwright | your `online-store.db` | Card choice at checkout, card order when Stripe fails (needs a Stripe key)     |
+| `tests/int/emails.int.spec.ts`                        | Vitest     | `online-store.test.db` | Email rules, templates, SMTP settings, real orders, card payments, the log     |
 
 Integration tests set `DATABASE_URL` to a separate file in `vitest.config.mts`
 and delete it before each run (`tests/globalSetup.ts`), so they can never touch
@@ -377,9 +456,11 @@ Before the store holds real data (Phase 5), the project will switch to
 
 ## Known limitations
 
-Phase 2's are listed in [phases/PHASE-2.md](phases/PHASE-2.md#known-limitations)
-(no order emails yet, stock without transactions, drafts and open forms can
-overwrite stock). From Phase 1:
+Each phase lists its own: [Phase 2](phases/PHASE-2.md#known-limitations)
+(stock without transactions, drafts and open forms can overwrite stock),
+[Phase 3](phases/PHASE-3.md#known-limitations) (refunds in the Stripe
+Dashboard) and [Phase 4](phases/PHASE-4.md#known-limitations) (no email
+retry, SQLite's single writer). From Phase 1:
 
 - **Products in hidden collections are still readable through the REST API**
   (`/api/products`) if someone knows to look. The storefront never shows them,

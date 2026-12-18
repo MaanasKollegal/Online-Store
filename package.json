@@ -8,6 +8,7 @@
     "build": "cross-env NODE_OPTIONS=\"--no-deprecation --max-old-space-size=8000\" next build",
     "dev": "cross-env NODE_OPTIONS=--no-deprecation next dev",
     "devsafe": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && cross-env NODE_OPTIONS=--no-deprecation next dev",
+    "email:preview": "tsx src/scripts/email-preview.ts",
     "generate:importmap": "cross-env NODE_OPTIONS=--no-deprecation payload generate:importmap",
     "generate:types": "cross-env NODE_OPTIONS=--no-deprecation payload generate:types",
     "lint": "cross-env NODE_OPTIONS=--no-deprecation eslint .",
@@ -26,6 +27,7 @@
   "dependencies": {
     "@payloadcms/db-sqlite": "3.96.0",
     "@payloadcms/drizzle": "3.96.0",
+    "@payloadcms/email-nodemailer": "3.96.0",
     "@payloadcms/next": "3.96.0",
     "@payloadcms/plugin-ecommerce": "^3.96.0",
     "@payloadcms/richtext-lexical": "3.96.0",

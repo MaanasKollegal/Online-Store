@@ -29,6 +29,7 @@ import { HistoryRowLabel as HistoryRowLabel_69d14cc92cfe6b264443dc0ccb0ccc11 } f
 import { CustomerLinkField as CustomerLinkField_fd4dffb9771ee4262f5452da80ffb0ed } from '../../../components/admin/CustomerLinkField'
 import { StripePaymentLink as StripePaymentLink_27a63e52e2a0365775a6912263d92b43 } from '../../../components/admin/StripePaymentLink'
 import { StripeStatusField as StripeStatusField_bc17f9e9f5f60e9b0e72b4d1637d5353 } from '../../../components/admin/StripeStatusField'
+import { EmailStatusField as EmailStatusField_7ef36541e3c11bd52fb26e1963d5676f } from '../../../components/admin/EmailStatusField'
 import { OrdersOverview as OrdersOverview_b54eb3d14f30819a45739737118dba14 } from '../../../components/admin/OrdersOverview'
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc'
 
@@ -65,6 +66,7 @@ export const importMap = {
   "/components/admin/CustomerLinkField#CustomerLinkField": CustomerLinkField_fd4dffb9771ee4262f5452da80ffb0ed,
   "/components/admin/StripePaymentLink#StripePaymentLink": StripePaymentLink_27a63e52e2a0365775a6912263d92b43,
   "/components/admin/StripeStatusField#StripeStatusField": StripeStatusField_bc17f9e9f5f60e9b0e72b4d1637d5353,
+  "/components/admin/EmailStatusField#EmailStatusField": EmailStatusField_7ef36541e3c11bd52fb26e1963d5676f,
   "/components/admin/OrdersOverview#OrdersOverview": OrdersOverview_b54eb3d14f30819a45739737118dba14,
   "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1
 }

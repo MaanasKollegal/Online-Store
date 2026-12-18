@@ -82,6 +82,25 @@ export const CheckoutSettings: GlobalConfig = {
       },
     },
     {
+      // Shows whether SMTP is set up (read from .env on the server).
+      name: 'emailStatus',
+      type: 'ui',
+      admin: {
+        components: { Field: '/components/admin/EmailStatusField#EmailStatusField' },
+      },
+    },
+    {
+      // Optional and without a default or condition, so adding it is a plain
+      // ALTER TABLE ... ADD on an existing database (see paymentInstructions).
+      name: 'orderNotificationEmail',
+      label: 'Send new-order alerts to',
+      type: 'email',
+      admin: {
+        description:
+          'You get an email for each new order (pay-after orders when placed, card orders once paid). Empty: uses the contact email from Site settings.',
+      },
+    },
+    {
       name: 'maxQuantityPerItem',
       label: 'Most of one item per order',
       type: 'number',
