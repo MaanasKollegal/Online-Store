@@ -68,6 +68,37 @@ test.describe('Browsing on a phone', () => {
     await expect(viewer).toBeHidden()
   })
 
+  test('keyboard zoom pans the photo without moving focus or changing photos', async ({ page }) => {
+    const response = await page.goto(`${BASE}/products/linen-wrap-dress`)
+    const second = page.getByRole('button', { name: 'Show photo 2', exact: true })
+    test.skip(
+      !response?.ok() || !(await second.count()),
+      'Requires the sample dress with two photos.',
+    )
+    const opener = page.getByRole('button', { name: /^Enlarge photo/ })
+    await opener.press('Enter')
+    const viewer = page.getByRole('dialog')
+    const zoom = viewer.getByRole('button', { name: 'Double magnification' })
+    await zoom.press('Enter')
+    await expect(zoom).toHaveAccessibleDescription(/arrow keys to pan/)
+    const viewport = viewer.getByRole('button', { name: 'Zoom out' }).locator('..')
+    const position = () => viewport.evaluate((area) => ({ x: area.scrollLeft, y: area.scrollTop }))
+    const center = await position()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowUp')
+    const moved = await position()
+    expect(moved.x).toBeGreaterThan(center.x)
+    expect(moved.y).toBeLessThan(center.y)
+    await expect(viewer.getByRole('status')).toContainText('Photo 1 of')
+    await expect(zoom).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(zoom).toHaveAttribute('aria-pressed', 'false')
+    await page.keyboard.press('ArrowRight')
+    await expect(viewer.getByRole('status')).toContainText('Photo 2 of')
+    await page.keyboard.press('Escape')
+    await expect(opener).toBeFocused()
+  })
+
   test('swiping through a multi-photo product changes the visible photo', async ({ page }) => {
     const response = await page.goto(`${BASE}/products/linen-wrap-dress`)
     const second = page.getByRole('button', { name: 'Show photo 2', exact: true })

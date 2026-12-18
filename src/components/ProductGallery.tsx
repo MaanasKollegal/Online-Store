@@ -1,7 +1,14 @@
 'use client'
 
 import Image from 'next/image'
-import { useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type TouchEvent,
+} from 'react'
 
 import type { Media } from '@/payload-types'
 import { mediaUrl } from '@/lib/media'
@@ -22,6 +29,7 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
   const [zoomed, setZoomed] = useState(false)
   const viewport = useRef<HTMLDivElement>(null)
   const viewer = useRef<HTMLDialogElement>(null)
+  const panHint = useId()
   const touch = useRef<{ x: number; y: number } | null>(null)
   const current = selected < images.length ? selected : 0
   const main = images[current]
@@ -39,6 +47,28 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
   function move(step: number) {
     setZoomed(false)
     setSelected((index) => (index + step + images.length) % images.length)
+  }
+
+  function handleViewerKey(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+    const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+    const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
+    if (!dx && !dy) return
+
+    if (!zoomed) {
+      if (dx && images.length > 1) {
+        event.preventDefault()
+        move(dx)
+      }
+      return
+    }
+
+    // Keep focus on the button that toggled zoom so Enter or Space still
+    // zooms out. Pan the photo even if that button is outside the viewport.
+    const area = viewport.current
+    if (!area) return
+    event.preventDefault()
+    area.scrollBy((dx * area.clientWidth) / 5, (dy * area.clientHeight) / 5)
   }
 
   // Leave vertical scrolling and multi-touch zoom to the browser.
@@ -142,11 +172,7 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
             setZoomed(false)
             setExpanded(false)
           }}
-          onKeyDown={(event) => {
-            if (event.altKey || event.metaKey || event.ctrlKey || zoomed) return
-            if (event.key === 'ArrowLeft') move(-1)
-            if (event.key === 'ArrowRight') move(1)
-          }}
+          onKeyDown={handleViewerKey}
         >
           <div className="flex h-full flex-col gap-3 p-4 sm:px-8">
             <div className="flex items-center justify-between gap-4">
@@ -174,7 +200,7 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
             <div
               ref={viewport}
               className={cn(
-                'relative min-h-0 flex-1 overflow-auto overscroll-contain',
+                'relative min-h-0 flex-1 overflow-auto overscroll-contain has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-white',
                 !zoomed && 'touch-pan-y touch-pinch-zoom',
               )}
               {...(zoomed ? {} : swipe)}
@@ -183,8 +209,9 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
                 <button
                   type="button"
                   aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
+                  aria-describedby={zoomed ? panHint : undefined}
                   className={cn(
-                    'relative block focus-visible:-outline-offset-4 focus-visible:outline-white',
+                    'relative block focus-visible:outline-none',
                     zoomed ? 'h-[200%] w-[200%] cursor-zoom-out' : 'size-full cursor-zoom-in',
                   )}
                   onClick={() => setZoomed(!zoomed)}
@@ -200,6 +227,11 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
                 </button>
               )}
             </div>
+            {zoomed && (
+              <p id={panHint} className="text-center text-sm">
+                Swipe or use the arrow keys to pan.
+              </p>
+            )}
             <div className="flex items-center justify-center gap-6 pb-[env(safe-area-inset-bottom)]">
               {images.length > 1 && (
                 <button
@@ -218,6 +250,7 @@ export function ProductGallery({ images, title }: { images: Media[]; title: stri
               <button
                 type="button"
                 aria-label="Double magnification"
+                aria-describedby={zoomed ? panHint : undefined}
                 aria-pressed={zoomed}
                 onClick={() => setZoomed(!zoomed)}
                 className="size-11 rounded-full border border-white/40 font-semibold hover:bg-white/15 focus-visible:outline-white aria-pressed:bg-white aria-pressed:text-ink"
