@@ -27,7 +27,7 @@ export type CheckoutState = {
    * (React 19 resets a form after its action runs; this keeps the input).
    */
   attempt: number
-  code?: PlaceOrderErrorCode
+  code?: PlaceOrderErrorCode | 'review'
   /** A summary shown above the form (and announced to screen readers). */
   message?: string
   fieldErrors?: FieldErrors

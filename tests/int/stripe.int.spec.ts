@@ -266,6 +266,19 @@ describe('checkout with a card', () => {
     expect(fake.requests.filter((r) => r.method === 'POST')).toHaveLength(1)
   })
 
+  it('never opens another card session when reviewing a submitted checkout', async () => {
+    const { order, session } = await placeCardOrder()
+    fake.expire(session.id)
+    const result = await placeOrder(payload, {
+      cart: [],
+      form: form({ checkoutId: order.checkoutId }),
+      reviewOnly: true,
+    })
+    expect(result).toMatchObject({ ok: true, created: false, payment: { kind: 'none' } })
+    expect(fake.sessions.size).toBe(1)
+    expect((await orderById(order.id)).stripeCheckoutSessionId).toBe(session.id)
+  })
+
   it('does not replace a possibly payable session when retrieval fails', async () => {
     const { order, session } = await placeCardOrder()
     fake.failNext()

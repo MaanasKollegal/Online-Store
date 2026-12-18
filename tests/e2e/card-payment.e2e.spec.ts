@@ -80,6 +80,53 @@ test.describe('Paying by card', () => {
     await expect(page.getByRole('button', { name: 'Continue to payment · $12.00' })).toBeVisible()
   })
 
+  test('an unavailable payment method refreshes before another attempt', async () => {
+    test.skip((await cardOption().count()) === 0, 'Card payments are not offered.')
+    const shopper = await page.context().newPage()
+    try {
+      await shopper.goto(`${BASE}/checkout`)
+      await shopper.getByRole('textbox', { name: /Email/ }).fill(E2E_EMAIL)
+      await shopper.getByRole('textbox', { name: /Full name/ }).fill('Test Shopper')
+      await shopper.getByRole('textbox', { name: /Phone/ }).fill('415 555 0199')
+      await shopper.getByRole('radio', { name: new RegExp(data.pickup.name) }).check()
+      await setPaymentOptions('pay_later')
+      await shopper.getByRole('button', { name: 'Continue to payment · $12.00' }).click()
+      await expect(shopper.locator('#checkout-message')).toContainText('Payment options changed')
+      await expect(shopper.getByRole('button', { name: 'Place order · $12.00' })).toBeVisible()
+      await expect(shopper.locator('input[name="paymentMethod"]')).toHaveValue('manual')
+      await expect(shopper.getByRole('textbox', { name: /Email/ })).toHaveValue(E2E_EMAIL)
+      expect(await stockOf(data.product.id)).toBe(5)
+    } finally {
+      await setPaymentOptions('card_or_pay_later')
+      await shopper.close()
+    }
+  })
+
+  test('without scripts a change of payment is reviewed even when the amount stays the same', async ({
+    browser,
+  }) => {
+    test.skip((await cardOption().count()) === 0, 'Card payments are not offered.')
+    const context = await browser.newContext({ javaScriptEnabled: false })
+    try {
+      await context.addCookies(await page.context().cookies())
+      const plain = await context.newPage()
+      await plain.goto(`${BASE}/checkout`)
+      await plain.getByRole('textbox', { name: /Email/ }).fill(E2E_EMAIL)
+      await plain.getByRole('textbox', { name: /Full name/ }).fill('Test Shopper')
+      await plain.getByRole('textbox', { name: /Phone/ }).fill('415 555 0199')
+      await plain.getByRole('radio', { name: new RegExp(data.pickup.name) }).check()
+      await plain.getByRole('button', { name: 'Review order' }).click()
+      await expect(plain.getByRole('complementary')).toContainText('Card')
+      await plain.getByRole('radio', { name: /Pay after ordering/ }).check()
+      await plain.getByRole('button', { name: 'Continue to payment · $12.00' }).click()
+      await expect(plain.getByRole('complementary')).toContainText('After ordering')
+      await expect(plain.getByRole('button', { name: 'Place order · $12.00' })).toBeVisible()
+      expect(await stockOf(data.product.id)).toBe(5)
+    } finally {
+      await context.close()
+    }
+  })
+
   test('a card order is saved before Stripe opens, and can be paid later', async () => {
     test.skip((await cardOption().count()) === 0, 'Card payments are not offered.')
     // If Stripe can't be reached, the server gives up after its own timeout

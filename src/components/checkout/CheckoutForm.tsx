@@ -82,8 +82,6 @@ type Props = {
 
 type PaymentChoice = 'stripe' | 'manual'
 
-const DEFAULT_STATE = 'CA'
-
 /**
  * `true` in the browser after hydration, `false` during server rendering.
  * (useSyncExternalStore with a different server snapshot is React's
@@ -110,16 +108,23 @@ export function CheckoutForm({
   const isClient = useIsClient()
 
   // ---- Controlled fields (they drive the live delivery rules) ----
-  const [usState, setUsState] = useState<string>(values.state || DEFAULT_STATE)
+  const [usState, setUsState] = useState<string>(values.state ?? '')
   const [zip, setZip] = useState<string>(values.postalCode ?? '')
-
+  const [methodId, setMethodId] = useState<number | null>(() => {
+    if (values.deliveryMethod) return Number(values.deliveryMethod)
+    return deliveryOptions.find((option) => checkEligibility(option, { subtotal }).ok)?.id ?? null
+  })
+  const requested = deliveryOptions.find((option) => option.id === methodId)
   /** Eligibility of every option for the address typed so far. */
   const eligibility = useMemo(() => {
+    // Never disable an option based on an address hidden by pickup.
+    // With no script the server checks the submitted address on every review.
+    const checkAddress = isClient && needsAddress(requested?.type)
     const destination = {
-      state: usState || null,
+      state: checkAddress && usState ? usState : null,
       // Only judge the ZIP once it is complete, so "941" doesn't flash
       // "outside our area" while the customer is still typing.
-      postalCode: isZipCode(zip) ? zip : null,
+      postalCode: checkAddress && isZipCode(zip) ? zip : null,
     }
     return new Map<number, Eligibility>(
       deliveryOptions.map((option) => [
@@ -127,22 +132,12 @@ export function CheckoutForm({
         checkEligibility(option, { subtotal, destination }),
       ]),
     )
-  }, [deliveryOptions, subtotal, usState, zip])
-
-  const [methodId, setMethodId] = useState<number | null>(() => {
-    // Keep the option chosen before a failed attempt; otherwise pre-select
-    // the first option that applies (usually the cheapest common choice).
-    const previous = Number(values.deliveryMethod)
-    if (deliveryOptions.some((option) => option.id === previous)) return previous
-    return deliveryOptions.find((option) => eligibility.get(option.id)?.ok)?.id ?? null
-  })
+  }, [deliveryOptions, subtotal, usState, zip, isClient, requested?.type])
 
   // Derived, not stored: if the chosen option stops applying (e.g. the state
   // changed to one it doesn't ship to), nothing is selected until the
   // customer picks another one.
-  const selected =
-    deliveryOptions.find((option) => option.id === methodId && eligibility.get(option.id)?.ok) ??
-    null
+  const selected = requested && eligibility.get(requested.id)?.ok ? requested : null
   const fee = selected ? deliveryFee(selected, subtotal) : null
   const total = subtotal + (fee ?? 0)
   const deliveryHint = selected
@@ -152,12 +147,14 @@ export function CheckoutForm({
       : 'No delivery option is available. Check your address and the requirements above.'
 
   // ---- Payment ----
-  const [payment, setPayment] = useState<PaymentChoice>(() =>
-    paymentMethods.includes(values.paymentMethod as PaymentChoice)
-      ? (values.paymentMethod as PaymentChoice)
-      : (paymentMethods[0] ?? 'manual'),
+  const [requestedPayment, setPayment] = useState<PaymentChoice>(
+    (values.paymentMethod as PaymentChoice) || paymentMethods[0] || 'manual',
   )
+  const payment = paymentMethods.includes(requestedPayment)
+    ? requestedPayment
+    : (paymentMethods[0] ?? 'manual')
   const payByCard = payment === 'stripe'
+  const needsReview = !isClient && state.code !== 'review'
 
   // Address: needed for shipping and drop-off. Without JavaScript (and while
   // nothing is selected) it's always shown, so a plain form post can work.
@@ -241,7 +238,7 @@ export function CheckoutForm({
     setClientErrors(null)
   }
 
-  const showBagLink = state.code ? BAG_ERROR_CODES.includes(state.code) : false
+  const showBagLink = BAG_ERROR_CODES.some((code) => code === state.code)
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-x-14">
@@ -262,10 +259,20 @@ export function CheckoutForm({
             id="checkout-message"
             ref={summaryRef}
             tabIndex={-1}
-            role="alert"
-            className="rounded-[10px] border border-danger/30 bg-danger/5 p-4 text-danger"
+            role={state.code === 'review' ? 'status' : 'alert'}
+            className={cn(
+              'rounded-[10px] border p-4',
+              state.code === 'review'
+                ? 'border-line bg-surface'
+                : 'border-danger/30 bg-danger/5 text-danger',
+            )}
           >
             <p className="font-semibold">{state.message}</p>
+            {state.code === 'review' && (
+              <a href="#summary-heading" className="underline">
+                Go to order summary
+              </a>
+            )}
             {showBagLink && (
               <p className="mt-1">
                 <Link href="/cart" prefetch={false} className="underline">
@@ -367,7 +374,12 @@ export function CheckoutForm({
           className="space-y-4"
         >
           <Section title="Delivery address" step={3} as="div">
-            <p className="-mt-2 text-sm text-muted">We deliver within the United States only.</p>
+            <p className="-mt-2 text-sm text-muted">
+              We deliver within the United States only.
+              {!isClient &&
+                deliveryOptions.some((option) => option.type === 'pickup') &&
+                ' Leave this section blank for pickup.'}
+            </p>
             <TextField
               name="addressLine1"
               label="Street address"
@@ -405,6 +417,7 @@ export function CheckoutForm({
                     aria-describedby={describedBy}
                     className={inputClass(Boolean(errors.state))}
                   >
+                    <option value="">Choose a state</option>
                     {US_STATES.map(({ label, value }) => (
                       <option key={value} value={value}>
                         {label}
@@ -486,6 +499,7 @@ export function CheckoutForm({
         </Section>
 
         {/* Compare the displayed items as well as the total with the current bag. */}
+        {!isClient && <input type="hidden" name="staticCheckout" value="1" />}
         <input type="hidden" name="expectedCart" value={serializeCart(lines)} />
         <input type="hidden" name="expectedTotal" value={total} />
         <input type="hidden" name="checkoutId" value={checkoutId} />
@@ -493,7 +507,14 @@ export function CheckoutForm({
 
       {/* Keep one live summary, before the final action on small screens.
           Native form association also submits when JavaScript is disabled. */}
-      <OrderSummary lines={lines} subtotal={subtotal} fee={fee} total={total} />
+      <OrderSummary
+        lines={lines}
+        subtotal={subtotal}
+        fee={needsReview ? null : fee}
+        total={total}
+        deliveryName={needsReview ? undefined : selected?.name}
+        payment={needsReview ? undefined : payment}
+      />
 
       <div className="border-t border-line pt-6">
         <button
@@ -503,21 +524,25 @@ export function CheckoutForm({
           disabled={pending}
           aria-disabled={pending}
         >
-          {!selected
-            ? 'Review delivery options'
-            : payByCard
-              ? pending
-                ? 'Opening secure payment…'
-                : `Continue to payment · ${formatPrice(total)}`
-              : pending
-                ? 'Placing your order…'
-                : `Place order · ${formatPrice(total)}`}
+          {needsReview
+            ? 'Review order'
+            : !selected
+              ? 'Review delivery options'
+              : payByCard
+                ? pending
+                  ? 'Opening secure payment…'
+                  : `Continue to payment · ${formatPrice(total)}`
+                : pending
+                  ? 'Placing your order…'
+                  : `Place order · ${formatPrice(total)}`}
         </button>
         <p className="mt-3 text-sm text-muted">
-          {deliveryHint ??
-            (payByCard
-              ? `Your order is saved, then Stripe's secure page opens to take ${formatPrice(total)}. If you leave that page, you can pay later from your order page.`
-              : `By placing your order you agree to pay ${formatPrice(total)} as described above.`)}
+          {needsReview
+            ? 'Check your delivery fee and total before you place your order.'
+            : (deliveryHint ??
+              (payByCard
+                ? `Your order is saved, then Stripe's secure page opens to take ${formatPrice(total)}. If you leave that page, you can pay later from your order page.`
+                : `By placing your order you agree to pay ${formatPrice(total)} as described above.`))}
         </p>
       </div>
     </div>
@@ -578,7 +603,7 @@ function PaymentOptionRow({
         htmlFor={id}
         className={cn(
           'flex cursor-pointer gap-3 rounded-[10px] border bg-surface p-4 transition',
-          checked ? 'border-accent ring-2 ring-accent/30' : 'border-line hover:border-muted',
+          'border-line hover:border-muted has-checked:border-accent has-checked:ring-2 has-checked:ring-accent/30',
         )}
       >
         <input
@@ -630,7 +655,7 @@ function DeliveryOptionRow({
         htmlFor={id}
         className={cn(
           'flex cursor-pointer gap-3 rounded-[10px] border bg-surface p-4 transition',
-          checked ? 'border-accent ring-2 ring-accent/30' : 'border-line hover:border-muted',
+          'border-line hover:border-muted has-checked:border-accent has-checked:ring-2 has-checked:ring-accent/30',
           // No option chosen yet and the form was submitted: outline them all.
           invalid && !checked && 'border-danger',
           disabled && 'cursor-not-allowed opacity-60 hover:border-line',
@@ -674,11 +699,15 @@ function OrderSummary({
   subtotal,
   fee,
   total,
+  deliveryName,
+  payment,
 }: {
   lines: CheckoutSummaryLine[]
   subtotal: number
   fee: number | null
   total: number
+  deliveryName?: string
+  payment?: PaymentChoice
 }) {
   return (
     <aside
@@ -686,7 +715,7 @@ function OrderSummary({
       className="h-fit min-w-0 rounded-[10px] bg-surface p-5 shadow-card lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1"
     >
       <div className="mb-4 flex items-baseline justify-between">
-        <h2 id="summary-heading" className="text-xl">
+        <h2 id="summary-heading" tabIndex={-1} className="text-xl">
           Order summary
         </h2>
         <Link href="/cart" className="text-sm">
@@ -730,10 +759,16 @@ function OrderSummary({
           <dt className="text-muted">Subtotal</dt>
           <dd>{formatPrice(subtotal)}</dd>
         </div>
-        <div className="flex justify-between">
-          <dt className="text-muted">Delivery</dt>
-          <dd>{fee == null ? 'Not selected' : fee === 0 ? 'Free' : formatPrice(fee)}</dd>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted [overflow-wrap:anywhere]">{deliveryName ?? 'Delivery'}</dt>
+          <dd>{fee == null ? 'Pending' : fee === 0 ? 'Free' : formatPrice(fee)}</dd>
         </div>
+        {payment && (
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">Payment</dt>
+            <dd className="text-right">{payment === 'stripe' ? 'Card' : 'After ordering'}</dd>
+          </div>
+        )}
         <div
           className="flex justify-between border-t border-line pt-3 text-lg font-semibold"
           // Announce total changes (e.g. after picking a delivery option).

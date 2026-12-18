@@ -135,7 +135,7 @@ test.describe('Shopping journey', () => {
         type: 'shipping',
         active: true,
         fee: 800,
-        allowedStates: ['CA'],
+        allowedStates: ['OR'],
       },
     })
     try {
@@ -154,16 +154,24 @@ test.describe('Shopping journey', () => {
       )
       // Changing the destination must not silently confirm a fee-free order.
       const shipping = phone.getByRole('radio', { name: new RegExp(method.name) })
+      await expect(shipping).toBeEnabled()
       await shipping.check()
       await expect(submit).toContainText('$32.00')
       const state = phone.getByRole('combobox', { name: 'State' })
-      await state.selectOption('OR')
+      await expect(state).toHaveValue('')
+      await state.selectOption('CA')
       await expect(shipping).toBeDisabled()
       await expect(summary).toContainText('Pending')
       await expect(submit).toHaveText('Review delivery options')
       await submit.click()
       await expect(phone.locator('input[name="deliveryMethod"]:enabled').first()).toBeFocused()
-      await state.selectOption('CA')
+      // A hidden, previously typed address must not trap shoppers in pickup.
+      await phone.getByRole('radio', { name: new RegExp(data.pickup.name) }).check()
+      await expect(state).toBeHidden()
+      await expect(shipping).toBeEnabled()
+      await shipping.click()
+      await expect(state).toBeVisible()
+      await state.selectOption('OR')
       await expect(shipping).toBeChecked()
       await expect(summary).not.toContainText('Pending')
       await expect(submit).toContainText('$32.00')
@@ -306,4 +314,69 @@ test.describe('Managing the order in the admin', () => {
     // Customers see their own wording for each status (src/lib/orders/status.ts).
     await expect(page.getByLabel('Order status')).toContainText('Being prepared')
   })
+})
+
+test('without scripts, review delivery and confirm the correct total before placing an order', async ({
+  browser,
+}) => {
+  test.skip(!(await acceptingOrders()), 'Orders are paused in Checkout settings.')
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    viewport: { width: 320, height: 720 },
+  })
+  const payload = await getTestPayload()
+  const method = await payload.create({
+    collection: 'delivery-methods',
+    data: {
+      name: `E2E Oregon ${data.product.id}`,
+      type: 'shipping',
+      active: true,
+      fee: 800,
+      allowedStates: ['OR'],
+    },
+  })
+  try {
+    const plain = await context.newPage()
+    const stock = await stockOf(data.product.id)
+    await plain.goto(`${BASE}/products/${data.product.slug}`)
+    await plain.getByRole('button', { name: 'Add to bag' }).click()
+    await expect(plain.getByRole('link', { name: 'Bag, 1 item' })).toBeVisible()
+    await plain.goto(`${BASE}/checkout`)
+    const submit = plain.locator('button[form="checkout-form"]')
+    const shipping = plain.getByRole('radio', { name: new RegExp(method.name) })
+    await expect(submit).toHaveText('Review order')
+    await shipping.check()
+    await plain.getByRole('textbox', { name: /Email/ }).fill(E2E_EMAIL)
+    await plain.getByRole('textbox', { name: /Full name/ }).fill('Test Shopper')
+    await plain.getByRole('textbox', { name: /Phone/ }).fill('415 555 0199')
+    await plain.getByRole('textbox', { name: /Street address/ }).fill('1 Main St')
+    await plain.getByRole('textbox', { name: /City/ }).fill('Portland')
+    await plain.getByRole('textbox', { name: /ZIP code/ }).fill('97201')
+    const state = plain.getByRole('combobox', { name: 'State' })
+    await state.selectOption('CA')
+    await submit.click()
+    await expect(plain.locator('#deliveryMethod-error')).toHaveText('Only delivers to OR.')
+    await expect(shipping).toBeEnabled()
+    await state.selectOption('OR')
+    await submit.click()
+    await expect(plain.getByRole('status').filter({ hasText: 'Review your total' })).toBeVisible()
+    await expect(submit).toHaveText('Place order · $20.00')
+    await expect(plain.getByRole('complementary')).toContainText('$8.00')
+    await expect(plain.getByRole('complementary')).toContainText(method.name)
+    await expect(state).toHaveValue('OR')
+    expect(await stockOf(data.product.id)).toBe(stock)
+    // A changed option requires a fresh review, even on the confirmation post.
+    await plain.getByRole('radio', { name: new RegExp(data.pickup.name) }).check()
+    await submit.click()
+    await expect(submit).toHaveText('Place order · $12.00')
+    await expect(plain.getByRole('complementary')).toContainText('Free')
+    await expect(plain.getByRole('complementary')).toContainText(data.pickup.name)
+    expect(await stockOf(data.product.id)).toBe(stock)
+    await submit.click()
+    await expect(plain).toHaveURL(/\/orders\/[\w-]{43}\?placed=1$/)
+    expect(await stockOf(data.product.id)).toBe(Number(stock) - 1)
+  } finally {
+    await context.close()
+    await payload.delete({ collection: 'delivery-methods', id: method.id })
+  }
 })

@@ -51,7 +51,14 @@ export async function placeOrderAction(
   formData: FormData,
 ): Promise<CheckoutState> {
   const [payload, cart] = await Promise.all([getPayloadClient(), readCart()])
-  const result = await placeOrder(payload, { cart, form: formData })
+  // Plain HTML cannot update the fee or payment button as the shopper changes
+  // options. Show the new choices once before accepting a final submission.
+  const reviewOnly =
+    formData.has('staticCheckout') &&
+    (previous.code !== 'review' ||
+      previous.values?.deliveryMethod !== formData.get('deliveryMethod') ||
+      previous.values?.paymentMethod !== formData.get('paymentMethod'))
+  const result = await placeOrder(payload, { cart, form: formData, reviewOnly })
 
   if (result.ok) {
     // A retry may arrive after the shopper has started another bag.
@@ -69,15 +76,21 @@ export async function placeOrderAction(
     redirect(`/orders/${result.order.accessToken}?placed=1`)
   }
 
-  // The total the customer saw is out of date (a price or delivery fee was
-  // edited while they were checking out). Re-render the page so the form
-  // shows the new total next to the message, ready to confirm.
-  if (result.code === 'total_changed') refresh()
+  // Reload changed options and prices. The next submit still validates them.
+  if (
+    result.code === 'total_changed' ||
+    result.fieldErrors?.deliveryMethod ||
+    result.fieldErrors?.paymentMethod
+  ) {
+    refresh()
+  }
 
   return {
     attempt: previous.attempt + 1,
     code: result.code,
-    message: result.message,
+    message: result.fieldErrors?.paymentMethod
+      ? 'Payment options changed. Review how you’ll pay before continuing.'
+      : result.message,
     fieldErrors: result.fieldErrors,
     values: echoValues(formData),
   }

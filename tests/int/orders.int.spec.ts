@@ -184,6 +184,32 @@ describe('placeOrder', () => {
     expect(await stockOf(sauce.id)).toBe(4) // deducted once
   })
 
+  it('validates a delivery review without creating an order or reserving stock', async () => {
+    const cart = [{ productId: sauce.id, quantity: 1 }]
+    const checkoutId = randomUUID()
+    const preview = { cart, reviewOnly: true, form: form({ checkoutId, expectedTotal: 2000 }) }
+    expect(
+      await placeOrder(payload, { ...preview, form: { ...preview.form, state: 'OR' } }),
+    ).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      fieldErrors: { deliveryMethod: expect.stringContaining('CA') },
+    })
+    expect(await placeOrder(payload, preview)).toMatchObject({ ok: false, code: 'review' })
+    expect(await stockOf(sauce.id)).toBe(5)
+    expect(
+      (await payload.count({ collection: 'orders', where: { checkoutId: { equals: checkoutId } } }))
+        .totalDocs,
+    ).toBe(0)
+    // A price change after review must still block the final order.
+    await payload.update({ collection: 'products', id: sauce.id, data: { priceInUSD: 1500 } })
+    expect(await placeOrder(payload, { cart, form: preview.form })).toMatchObject({
+      ok: false,
+      code: 'total_changed',
+    })
+    expect(await stockOf(sauce.id)).toBe(5)
+  })
+
   it('refuses a different bag even when the replacement costs exactly the same', async () => {
     const replacement = await makeProduct('Other sauce', 2400, 4)
     const checkoutId = randomUUID()

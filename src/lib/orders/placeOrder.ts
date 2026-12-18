@@ -64,6 +64,7 @@ export type PlaceOrderErrorCode =
 
 export type PlaceOrderResult =
   | { ok: true; created: boolean; order: Order; payment: PaymentStart }
+  | { ok: false; code: 'review'; message: string; fieldErrors?: never }
   | { ok: false; code: PlaceOrderErrorCode; message: string; fieldErrors?: FieldErrors }
 
 export type PlaceOrderArgs = {
@@ -71,6 +72,8 @@ export type PlaceOrderArgs = {
   cart: CartLine[]
   /** The submitted checkout form (FormData from the action, or a plain object in tests). */
   form: FormData | Record<string, unknown>
+  /** Validate a plain HTML checkout and show the selected fees without placing the order. */
+  reviewOnly?: boolean
   /** Absolute site URL, used to build the confirmation link for the payment provider. */
   serverUrl?: string
 }
@@ -94,6 +97,7 @@ export async function placeOrder(
   {
     cart,
     form,
+    reviewOnly = false,
     serverUrl = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
   }: PlaceOrderArgs,
 ): Promise<PlaceOrderResult> {
@@ -113,7 +117,8 @@ export async function placeOrder(
       ok: true,
       created: false,
       order: existing,
-      payment: await startPaymentFor(payload, existing, serverUrl),
+      // A review can show an existing order, but must never start a new payment.
+      payment: reviewOnly ? { kind: 'none' } : await startPaymentFor(payload, existing, serverUrl),
     }
   }
 
@@ -200,6 +205,13 @@ export async function placeOrder(
   const fee = deliveryFee(method, priced.subtotal)
   const tax = calculateTax({ subtotal: priced.subtotal, deliveryFee: fee })
   const total = priced.subtotal + fee + tax
+  if (reviewOnly) {
+    return {
+      ok: false,
+      code: 'review',
+      message: 'Review your total and payment choice below. Your order has not been placed yet.',
+    }
+  }
   if (total !== input.expectedTotal) {
     return fail(
       'total_changed',
