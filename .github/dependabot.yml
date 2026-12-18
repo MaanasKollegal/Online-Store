@@ -5,7 +5,7 @@
 # anything the tests cover.
 #
 # IMPORTANT: GitHub reads this file only from the repository's DEFAULT branch
-# (`main`). It starts working once the Next.js branch is merged into main.
+# (`main`), so edits take effect once they are merged into main.
 #
 # Docs: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 # How we handle these PRs: docs/CI.md -> "Dependabot".

@@ -43,7 +43,6 @@ npm comes with Node. This project uses **npm only** (no pnpm or yarn), and
 ```powershell
 git clone https://github.com/MaanasKollegal/Online-Store.git
 cd Online-Store
-git switch feature/nextjs-payload   # until this branch is merged into main
 npm install
 ```
 

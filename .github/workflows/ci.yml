@@ -32,7 +32,7 @@ on:
       - main
       - 'feature/**'
   pull_request:
-    # Any pull request, into any branch (including feature/nextjs-payload).
+    # Any pull request, into any branch.
   workflow_dispatch:
     # Adds a "Run workflow" button on the Actions tab, so any branch can be
     # tested by hand without opening a pull request.

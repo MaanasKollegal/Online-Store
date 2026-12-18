@@ -192,7 +192,8 @@ dependencies, every Monday at 6 AM Pacific:
 - `@types/node` stays on the oldest supported Node line (22).
 
 > GitHub only reads `dependabot.yml` from the default branch (`main`), so
-> these PRs start once the Next.js work is merged into `main`.
+> these PRs start once this file is on `main`, and later edits to it take
+> effect only after they are merged there.
 
 Handling a Dependabot PR:
 
@@ -212,8 +213,7 @@ it.
 **Branch protection** (Settings → Branches → Add branch ruleset, or "Add
 classic branch protection rule"):
 
-1. Target branch: `main` (repeat for `feature/nextjs-payload` while other
-   work merges into it).
+1. Target branch: `main`.
 2. Enable **Require a pull request before merging**.
 3. Enable **Require status checks to pass**, then add:
    - `CI result`
