@@ -1,8 +1,27 @@
 import { amountField, USD } from '@payloadcms/plugin-ecommerce'
 import type { CollectionOverride } from '@payloadcms/plugin-ecommerce/types'
-import { slugField } from 'payload'
+import { slugField, type Access, type Where } from 'payload'
 
+import { isAdmin } from '@/access'
+import { checkRole } from '@/access/checkRole'
 import { mapFields } from '@/lib/fields'
+
+/**
+ * Who can read products through the REST API: admins see everything;
+ * everyone else sees only what the storefront shows, i.e. PUBLISHED products
+ * in a VISIBLE collection (the same rule as visibleProductsWhere() in
+ * src/lib/queries.ts).
+ *
+ * The plugin's default (`adminOrPublishedStatus`) only checked "published",
+ * so GET /api/products listed published products in hidden collections
+ * too, e.g. a collection you're preparing but haven't launched.
+ */
+const adminOrPublishedAndVisible: Access = ({ req }) => {
+  if (checkRole(['admin'], req.user)) return true
+  const published: Where = { _status: { equals: 'published' } }
+  const inVisibleCollection: Where = { 'category.visible': { equals: true } }
+  return { and: [published, inVisibleCollection] }
+}
 
 /**
  * Products: everything for sale.
@@ -33,6 +52,22 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
 
   return {
     ...defaultCollection,
+    /**
+     * Spelled out in full (not spread from the plugin's defaults) so a plugin
+     * upgrade can't quietly widen access.
+     *
+     * readVersions: Payload's default lets ANY logged-in user read a
+     * product's version history, which includes unpublished drafts. There
+     * are no customer logins today, but this keeps drafts admin-only if
+     * there ever are.
+     */
+    access: {
+      create: isAdmin,
+      read: adminOrPublishedAndVisible,
+      readVersions: isAdmin,
+      update: isAdmin,
+      delete: isAdmin,
+    },
     admin: {
       ...defaultCollection.admin,
       useAsTitle: 'title',

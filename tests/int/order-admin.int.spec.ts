@@ -199,9 +199,16 @@ describe('who can see orders', () => {
 })
 
 describe('checkout settings', () => {
-  it('can be read by visitors (the checkout needs them)', async () => {
-    const settings = await payload.findGlobal({ slug: 'checkout-settings', overrideAccess: false })
+  // The checkout, order pages and emails read these settings on the server
+  // with the Local API (access rules skipped). The REST API keeps them
+  // admin-only because they include the owner's private alert email
+  // (see tests/int/admin-security.int.spec.ts and docs/SECURITY-ADMIN.md).
+  it('are readable by the server but not by visitors through the API', async () => {
+    const settings = await payload.findGlobal({ slug: 'checkout-settings' })
     expect(settings.paymentInstructions).toBeTruthy()
+    await expect(
+      payload.findGlobal({ slug: 'checkout-settings', overrideAccess: false }),
+    ).rejects.toThrow()
   })
 
   it('can only be changed by an admin', async () => {
