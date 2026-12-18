@@ -8,6 +8,7 @@
  * handler (src/app/api/stripe/webhook/route.ts).
  */
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 
 import config from '@payload-config'
 import { getPayload, type Payload } from 'payload'
@@ -20,7 +21,7 @@ import { startPaymentFor } from '@/lib/payments'
 import { availablePaymentMethods, choosePaymentMethod } from '@/lib/payments/options'
 import { setStripeForTests } from '@/lib/payments/stripe/client'
 import { describeStripeStatus, stripeStatus } from '@/lib/payments/stripe/config'
-import { confirmReturnFromStripe } from '@/lib/payments/stripe/fulfill'
+import { confirmReturnFromStripe, STRIPE_WEBHOOK_EVENTS } from '@/lib/payments/stripe/fulfill'
 import {
   AmountMismatchError,
   checkoutSessionParams,
@@ -302,6 +303,18 @@ describe('checkout with a card', () => {
 
     const retry = await startPaymentFor(payload, order)
     expect(retry.kind).toBe('redirect')
+  })
+})
+
+describe('webhook event list', () => {
+  it('`npm run stripe:listen` forwards exactly the events the webhook handles', () => {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const script = pkg.scripts['stripe:listen']
+    const events = /--events (\S+)/.exec(script)?.[1].split(',') ?? []
+    expect([...events].sort()).toEqual([...STRIPE_WEBHOOK_EVENTS].sort())
+    expect(script).toContain('--forward-to localhost:3000/api/stripe/webhook')
   })
 })
 

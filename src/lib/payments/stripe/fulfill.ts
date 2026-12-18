@@ -192,6 +192,20 @@ export async function recordRefund(
   return 'noted'
 }
 
+/**
+ * The webhook events handleStripeEvent() acts on. Subscribe to exactly these:
+ * `npm run stripe:listen` passes them to the Stripe CLI (a test checks the
+ * package.json script matches), and docs/STRIPE.md lists them for the
+ * Dashboard webhook endpoint.
+ */
+export const STRIPE_WEBHOOK_EVENTS = [
+  'checkout.session.completed',
+  'checkout.session.async_payment_succeeded',
+  'checkout.session.async_payment_failed',
+  'checkout.session.expired',
+  'charge.refunded',
+] as const satisfies readonly Stripe.Event.Type[]
+
 /** Route one verified webhook event to the handlers above. */
 export async function handleStripeEvent(
   payload: Payload,
