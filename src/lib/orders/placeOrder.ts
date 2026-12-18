@@ -15,7 +15,9 @@
  *   1. validate the form (zod schema shared with the browser); if this
  *      checkout was already turned into an order (double submit), return it,
  *      but only to the same email address (see checkoutTakenByAnotherShopper)
- *   2. check the store is taking orders (Checkout settings)
+ *   2. check the store is taking orders (Checkout settings), and that this
+ *      shopper, their network and the store are within the checkout limits
+ *      (src/lib/orders/limits.ts: fake-order spam and stock holds)
  *   3. price the bag from the database; refuse if anything changed
  *   4. check the delivery option applies to this address and bag
  *   5. compute totals; refuse if they differ from what the customer saw
@@ -53,6 +55,13 @@ import { startPaymentFor, type PaymentStart } from '@/lib/payments'
 import { availablePaymentMethods, choosePaymentMethod } from '@/lib/payments/options'
 import { cardPaymentsAvailable } from '@/lib/payments/stripe/config'
 import { normalizeUSPhone } from '@/lib/us'
+import {
+  checkOrderLimits,
+  currentNetwork,
+  limitsDisabled,
+  recordOrderPlaced,
+  type OrderLimits,
+} from '@/lib/orders/limits'
 
 export type PlaceOrderErrorCode =
   | 'invalid' // form errors: see fieldErrors
@@ -61,6 +70,7 @@ export type PlaceOrderErrorCode =
   | 'cart_changed' // stock, availability or limits changed: review the bag
   | 'total_changed' // the total differs from what the customer saw
   | 'out_of_stock' // someone bought the last one a moment ago
+  | 'too_many' // a checkout limit was hit (src/lib/orders/limits.ts)
   | 'already_placed' // this checkout ID already made an order for another email
   | 'error' // anything unexpected (logged)
 
@@ -71,6 +81,14 @@ export type PlaceOrderResult =
 export type PlaceOrderArgs = {
   /** The bag, from the cart cookie. */
   cart: CartLine[]
+  /**
+   * The shopper's network (IP address, or IPv6 /64) for the per-network order
+   * limit. Left out, it is read from the current request's headers (null
+   * outside a request, e.g. in the seed script). Tests pass it explicitly.
+   */
+  network?: string | null
+  /** Override the checkout limits (tests). Default: ORDER_LIMITS, or none with CHECKOUT_LIMITS=off. */
+  limits?: OrderLimits
   /** The submitted checkout form (FormData from the action, or a plain object in tests). */
   form: FormData | Record<string, unknown>
   /** Absolute site URL, used to build the confirmation link for the payment provider. */
@@ -95,6 +113,8 @@ export async function placeOrder(
   payload: Payload,
   {
     cart,
+    network,
+    limits,
     form,
     serverUrl = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
   }: PlaceOrderArgs,
@@ -134,6 +154,21 @@ export async function placeOrder(
   const settings = await payload.findGlobal({ slug: 'checkout-settings', depth: 0 })
   if (settings.acceptingOrders === false) {
     return fail('paused', settings.pausedMessage || 'We are not taking new orders right now.')
+  }
+
+  // ---- 2b. Checkout limits (fake-order spam, stock holds) ----
+  // Per email, per network and store-wide caps on new orders; see
+  // src/lib/orders/limits.ts. Runs before any stock is taken. A double
+  // submit of an existing order was already answered above, so it is never
+  // blocked here.
+  const shopperNetwork = network === undefined ? await currentNetwork() : network
+  if (!limitsDisabled() || limits) {
+    const blocked = await checkOrderLimits(payload, {
+      email: input.email,
+      network: shopperNetwork,
+      limits,
+    })
+    if (blocked) return fail('too_many', blocked.message)
   }
 
   // How the customer pays: one of the ways Checkout settings offer (card
@@ -274,6 +309,8 @@ export async function placeOrder(
     })
 
     if (inTransaction) await commitTransaction(req)
+    // Counts towards this network's hourly limit only once the order is saved.
+    recordOrderPlaced(shopperNetwork)
   } catch (error) {
     await releaseReserved(req, reserved, inTransaction)
     // Lost a race with an identical submission of this same checkout? Then
