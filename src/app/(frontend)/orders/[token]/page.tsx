@@ -10,12 +10,23 @@ import { deliveryTypeLabel, needsAddress } from '@/lib/delivery'
 import { asMedia, mediaUrl } from '@/lib/media'
 import { formatPrice } from '@/lib/money'
 import { orderStatusInfo, paymentStatusInfo } from '@/lib/orders/status'
-import { getCheckoutSettings, getOrderByToken } from '@/lib/queries'
+import { stripeStatus } from '@/lib/payments/stripe/config'
+import { CHECKOUT_SESSION_MINUTES } from '@/lib/payments/stripe/session'
+import { confirmReturnFromStripe } from '@/lib/payments/stripe/fulfill'
+import { getCheckoutSettings, getOrderByToken, getPayloadClient } from '@/lib/queries'
 import { formatUSPhone, stateName } from '@/lib/us'
+
+import { payNow } from './actions'
 
 type Props = {
   params: Promise<{ token: string }>
-  searchParams: Promise<{ placed?: string }>
+  /**
+   * placed=1      just ordered (thank-you header)
+   * session_id    back from Stripe after paying (cs_test_...)
+   * payment=...   "cancelled" (Back on Stripe's page) or "failed" (Stripe
+   *               couldn't be reached when opening the payment page)
+   */
+  searchParams: Promise<{ placed?: string; session_id?: string; payment?: string }>
 }
 
 /**
@@ -50,17 +61,44 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  * change history.
  */
 export default async function OrderPage({ params, searchParams }: Props) {
-  const [{ token }, { placed }] = await Promise.all([params, searchParams])
-  const [order, settings] = await Promise.all([getOrderByToken(token), getCheckoutSettings()])
-  if (!order) notFound()
+  const [{ token }, query] = await Promise.all([params, searchParams])
+  const [found, settings] = await Promise.all([getOrderByToken(token), getCheckoutSettings()])
+  if (!found) notFound()
+  let order: Order = found
+
+  // Back from Stripe with ?session_id=: confirm the payment now rather than
+  // wait for the webhook (fulfill.ts checks the session belongs to this order).
+  const sessionId = typeof query.session_id === 'string' ? query.session_id : null
+  if (sessionId && order.paymentMethod === 'stripe' && order.paymentStatus === 'unpaid') {
+    const payload = await getPayloadClient()
+    const outcome = await confirmReturnFromStripe(payload, order, sessionId).catch((error) => {
+      payload.logger.error({ err: error, msg: `Could not confirm Stripe session ${sessionId}` })
+      return null
+    })
+    if (outcome === 'paid') order = (await readOrderAgain(token)) ?? order
+  }
 
   const status = orderStatusInfo(order.status)
   const payment = paymentStatusInfo(order.paymentStatus)
-  const justPlaced = placed === '1'
-  const showPaymentInstructions =
-    order.paymentStatus === 'unpaid' &&
-    order.paymentMethod === 'manual' &&
-    order.status !== 'cancelled'
+  const justPlaced = query.placed === '1' || Boolean(sessionId)
+  const open = order.status !== 'cancelled' && order.status !== 'refunded'
+  const unpaid = order.paymentStatus === 'unpaid'
+  const showPaymentInstructions = unpaid && order.paymentMethod === 'manual' && open
+  const awaitingCard = unpaid && order.paymentMethod === 'stripe' && open
+  // Unpaid card orders are cancelled when Stripe reports the payment page
+  // expired, which only reaches us through the webhook. Without the webhook
+  // secret, don't promise that.
+  const stripe = stripeStatus()
+  const autoCancels = stripe.ready && stripe.webhookSecret
+  const paymentNotice: string | null = !awaitingCard
+    ? null
+    : query.payment === 'failed'
+      ? "We couldn't open the card payment page just now. Your order is saved: try again below."
+      : query.payment === 'cancelled'
+        ? "Your payment wasn't completed. Your order is saved and your items are held for now: pay below to finish."
+        : sessionId
+          ? "We're confirming your payment with Stripe. Refresh this page in a moment."
+          : null
   const placedOn = new Intl.DateTimeFormat('en-US', {
     dateStyle: 'long',
     timeStyle: 'short',
@@ -89,6 +127,15 @@ export default async function OrderPage({ params, searchParams }: Props) {
           </>
         )}
       </header>
+
+      {paymentNotice && (
+        <p
+          role="status"
+          className="mb-6 rounded-[10px] border border-accent/40 bg-accent/10 p-4 text-sm font-medium"
+        >
+          {paymentNotice}
+        </p>
+      )}
 
       {/* ---- Status and payment ---- */}
       <section
@@ -124,6 +171,22 @@ export default async function OrderPage({ params, searchParams }: Props) {
           </p>
           {showPaymentInstructions && (
             <p className="mt-2 text-sm">{settings.paymentInstructions}</p>
+          )}
+          {order.paymentMethod === 'stripe' && order.paymentStatus === 'paid' && (
+            <p className="mt-2 text-sm">Paid by card. Stripe emails the receipt.</p>
+          )}
+          {awaitingCard && (
+            <form action={payNow} className="mt-3">
+              <input type="hidden" name="token" value={token} />
+              <p className="mb-3 text-sm">
+                Your card hasn&apos;t been charged.
+                {autoCancels &&
+                  ` If you don't pay within about ${CHECKOUT_SESSION_MINUTES} minutes of opening the payment page, the order is cancelled automatically.`}
+              </p>
+              <button type="submit" className="btn">
+                Pay {formatPrice(order.amount)} now
+              </button>
+            </form>
           )}
         </div>
       </section>
@@ -206,6 +269,19 @@ export default async function OrderPage({ params, searchParams }: Props) {
       </p>
     </div>
   )
+}
+
+/** The order straight from the database (getOrderByToken is cached per request). */
+async function readOrderAgain(token: string): Promise<Order | null> {
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'orders',
+    where: { accessToken: { equals: token } },
+    depth: 2,
+    limit: 1,
+    pagination: false,
+  })
+  return docs[0] ?? null
 }
 
 // -----------------------------------------------------------------------------
