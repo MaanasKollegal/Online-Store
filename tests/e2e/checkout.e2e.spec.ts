@@ -11,6 +11,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { BASE } from '../helpers/baseURL'
 import { login } from '../helpers/login'
+import { getTestPayload } from '../helpers/payload'
 import { cleanupTestUser, seedTestUser, testUser } from '../helpers/seedUser'
 import {
   acceptingOrders,
@@ -69,6 +70,70 @@ test.describe('Shopping journey', () => {
     await page.getByRole('button', { name: `One more ${data.product.title}` }).click()
     await expect(page.getByTestId('cart-subtotal')).toHaveText('$24.00')
     await expect(bagLink()).toHaveAccessibleName('Bag, 2 items')
+  })
+
+  test('mobile shoppers can check the total before the order button', async () => {
+    test.skip(!(await acceptingOrders()), 'Orders are paused in Checkout settings.')
+    const phone = await page.context().newPage()
+    const payload = await getTestPayload()
+    const method = await payload.create({
+      collection: 'delivery-methods',
+      data: {
+        name: `E2E shipping ${data.product.id}`,
+        type: 'shipping',
+        active: true,
+        fee: 800,
+        allowedStates: ['CA'],
+      },
+    })
+    try {
+      await phone.setViewportSize({ width: 320, height: 660 })
+      await phone.goto(`${BASE}/checkout`)
+      const summary = phone.getByRole('complementary', { name: 'Order summary' })
+      const submit = phone.locator('button[form="checkout-form"]')
+      await phone.getByRole('radio', { name: new RegExp(data.pickup.name) }).check()
+      await expect(summary).toContainText('Free')
+      await expect(submit).toContainText('$24.00')
+      expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        320,
+      )
+      expect(await summary.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+        await submit.evaluate((el) => el.getBoundingClientRect().top),
+      )
+      // Changing the destination must not silently confirm a fee-free order.
+      const shipping = phone.getByRole('radio', { name: new RegExp(method.name) })
+      await shipping.check()
+      await expect(submit).toContainText('$32.00')
+      const state = phone.getByRole('combobox', { name: 'State' })
+      await state.selectOption('OR')
+      await expect(shipping).toBeDisabled()
+      await expect(summary).toContainText('Pending')
+      await expect(submit).toHaveText('Review delivery options')
+      await submit.click()
+      await expect(phone.locator('input[name="deliveryMethod"]:enabled').first()).toBeFocused()
+      await state.selectOption('CA')
+      await expect(shipping).toBeChecked()
+      await expect(summary).not.toContainText('Pending')
+      await expect(submit).toContainText('$32.00')
+    } finally {
+      await payload.delete({ collection: 'delivery-methods', id: method.id })
+      await phone.close()
+    }
+  })
+
+  test('an empty checkout also posts and shows errors without JavaScript', async ({ browser }) => {
+    test.skip(!(await acceptingOrders()), 'Orders are paused in Checkout settings.')
+    const context = await browser.newContext({ javaScriptEnabled: false })
+    try {
+      await context.addCookies(await page.context().cookies())
+      const plain = await context.newPage()
+      await plain.goto(`${BASE}/checkout`)
+      await plain.locator('button[form="checkout-form"]').click()
+      await expect(plain.getByText('Enter your email address.')).toBeVisible()
+      await expect(plain.getByText('Enter your name.')).toBeVisible()
+    } finally {
+      await context.close()
+    }
   })
 
   test('checkout shows what is missing when the form is sent empty', async () => {

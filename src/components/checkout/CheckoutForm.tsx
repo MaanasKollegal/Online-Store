@@ -144,6 +144,11 @@ export function CheckoutForm({
     null
   const fee = selected ? deliveryFee(selected, subtotal) : null
   const total = subtotal + (fee ?? 0)
+  const deliveryHint = selected
+    ? null
+    : deliveryOptions.some((option) => eligibility.get(option.id)?.ok)
+      ? 'Choose an available delivery option to see your total.'
+      : 'No delivery option is available. Check your address and the requirements above.'
 
   // ---- Payment ----
   const [payment, setPayment] = useState<PaymentChoice>(() =>
@@ -177,13 +182,19 @@ export function CheckoutForm({
 
   const formRef = useRef<HTMLFormElement>(null)
   const summaryRef = useRef<HTMLDivElement>(null)
+  const deliveryRef = useRef<HTMLFieldSetElement>(null)
 
   // After a failed attempt, move keyboard focus to the first problem so
   // screen-reader and keyboard users land on it (sighted users see it too).
   useEffect(() => {
     const first = CHECKOUT_FIELDS.find((field) => errors[field])
     if (first) {
-      formRef.current?.querySelector<HTMLElement>(`[name="${first}"]:not([disabled])`)?.focus()
+      const field = formRef.current?.querySelector<HTMLElement>(
+        `[name="${first}"]:not(:disabled):not([type="hidden"])`,
+      )
+      const fallback = first === 'deliveryMethod' ? deliveryRef.current : summaryRef.current
+      const target = field ?? fallback
+      target?.focus()
     } else if (state.message && state.attempt > 0) {
       summaryRef.current?.focus()
     }
@@ -192,31 +203,35 @@ export function CheckoutForm({
 
   /** Browser-side check with the shared schema; stops the post if something is missing. */
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    // Changing the state or ZIP can invalidate every radio, leaving no
+    // focusable input. Take the shopper back to the reasons in that case.
+    if (!selected) {
+      event.preventDefault()
+      const option = deliveryRef.current?.querySelector<HTMLInputElement>('input:enabled')
+      const target = option ?? deliveryRef.current
+      target?.focus()
+      return
+    }
     const formData = new FormData(event.currentTarget)
     const parsed = parseCheckout(formData)
     const found: FieldErrors = parsed.success ? {} : { ...parsed.fieldErrors }
 
-    if (!selected) {
-      found.deliveryMethod = 'Choose a delivery option.'
-    } else {
-      // Which address/phone fields the chosen option requires. Only their
-      // presence is checked here, so the raw strings are enough.
-      const raw = Object.fromEntries(
-        ['phone', 'addressLine1', 'city', 'state', 'postalCode'].map((field) => [
-          field,
-          (formData.get(field) as string | null)?.trim() || undefined,
-        ]),
-      ) as Pick<CheckoutInput, 'phone' | 'addressLine1' | 'city' | 'state' | 'postalCode'>
-      const missing = deliveryFieldErrors(raw as CheckoutInput, {
-        needsAddress: needsAddress(selected.type),
-        needsPhone: phoneRequired,
-      })
-      // Format problems (e.g. a bad ZIP) from the schema win over "missing".
-      for (const [field, message] of Object.entries(missing) as [CheckoutField, string][]) {
-        found[field] ??= message
-      }
+    // Which address/phone fields the chosen option requires. Only their
+    // presence is checked here, so the raw strings are enough.
+    const raw = Object.fromEntries(
+      ['phone', 'addressLine1', 'city', 'state', 'postalCode'].map((field) => [
+        field,
+        (formData.get(field) as string | null)?.trim() || undefined,
+      ]),
+    ) as Pick<CheckoutInput, 'phone' | 'addressLine1' | 'city' | 'state' | 'postalCode'>
+    const missing = deliveryFieldErrors(raw as CheckoutInput, {
+      needsAddress: needsAddress(selected.type),
+      needsPhone: phoneRequired,
+    })
+    // Format problems (e.g. a bad ZIP) from the schema win over "missing".
+    for (const [field, message] of Object.entries(missing) as [CheckoutField, string][]) {
+      found[field] ??= message
     }
-
     if (Object.keys(found).length > 0) {
       event.preventDefault() // don't send; React won't run the action
       setClientErrors(found)
@@ -228,8 +243,9 @@ export function CheckoutForm({
   const showBagLink = state.code ? BAG_ERROR_CODES.includes(state.code) : false
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-14">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-x-14">
       <form
+        id="checkout-form"
         key={state.attempt}
         ref={formRef}
         action={formAction}
@@ -238,7 +254,7 @@ export function CheckoutForm({
         // built-in bubbles, so every error looks and reads the same way.
         noValidate
         aria-describedby={state.message ? 'checkout-message' : undefined}
-        className="space-y-8"
+        className="min-w-0 space-y-8 [overflow-wrap:anywhere] [&_fieldset]:min-w-0"
       >
         {state.message && (
           <div
@@ -298,7 +314,18 @@ export function CheckoutForm({
 
         {/* ---- Delivery ---- */}
         <Section title="Delivery" step={2}>
-          <fieldset aria-describedby={errors.deliveryMethod ? 'deliveryMethod-error' : undefined}>
+          <fieldset
+            ref={deliveryRef}
+            tabIndex={-1}
+            className="scroll-mt-16 rounded-lg"
+            aria-describedby={
+              deliveryHint
+                ? 'delivery-hint'
+                : errors.deliveryMethod
+                  ? 'deliveryMethod-error'
+                  : undefined
+            }
+          >
             <legend className="sr-only">Delivery option</legend>
             {deliveryOptions.length === 0 ? (
               <p className="text-muted">
@@ -320,7 +347,13 @@ export function CheckoutForm({
                 ))}
               </ul>
             )}
-            <FieldError id="deliveryMethod-error" message={errors.deliveryMethod} />
+            {deliveryHint ? (
+              <p id="delivery-hint" role="status" className="mt-2 text-sm font-medium text-danger">
+                {deliveryHint}
+              </p>
+            ) : (
+              <FieldError id="deliveryMethod-error" message={errors.deliveryMethod} />
+            )}
           </fieldset>
         </Section>
 
@@ -337,6 +370,7 @@ export function CheckoutForm({
             <TextField
               name="addressLine1"
               label="Street address"
+              required
               autoComplete="address-line1"
               defaultValue={values.addressLine1}
               error={errors.addressLine1}
@@ -352,16 +386,18 @@ export function CheckoutForm({
               <TextField
                 name="city"
                 label="City"
+                required
                 autoComplete="address-level2"
                 defaultValue={values.city}
                 error={errors.city}
               />
-              <Field name="state" label="State" error={errors.state}>
+              <Field name="state" label="State" required error={errors.state}>
                 {(describedBy) => (
                   <select
                     id="field-state"
                     name="state"
                     autoComplete="address-level1"
+                    aria-required="true"
                     value={usState}
                     onChange={(event) => setUsState(event.target.value)}
                     aria-invalid={errors.state ? true : undefined}
@@ -376,12 +412,13 @@ export function CheckoutForm({
                   </select>
                 )}
               </Field>
-              <Field name="postalCode" label="ZIP code" error={errors.postalCode}>
+              <Field name="postalCode" label="ZIP code" required error={errors.postalCode}>
                 {(describedBy) => (
                   <input
                     id="field-postalCode"
                     name="postalCode"
                     autoComplete="postal-code"
+                    aria-required="true"
                     inputMode="numeric"
                     maxLength={10}
                     value={zip}
@@ -450,31 +487,37 @@ export function CheckoutForm({
         {/* Hidden fields: the total the customer is agreeing to, and this checkout's ID. */}
         <input type="hidden" name="expectedTotal" value={total} />
         <input type="hidden" name="checkoutId" value={checkoutId} />
+      </form>
 
-        <div className="border-t border-line pt-6">
-          <button
-            type="submit"
-            className="btn w-full sm:w-auto"
-            disabled={pending}
-            aria-disabled={pending}
-          >
-            {payByCard
+      {/* Keep one live summary, before the final action on small screens.
+          Native form association also submits when JavaScript is disabled. */}
+      <OrderSummary lines={lines} subtotal={subtotal} fee={fee} total={total} />
+
+      <div className="border-t border-line pt-6">
+        <button
+          form="checkout-form"
+          type="submit"
+          className="btn w-full sm:w-auto"
+          disabled={pending}
+          aria-disabled={pending}
+        >
+          {!selected
+            ? 'Review delivery options'
+            : payByCard
               ? pending
                 ? 'Opening secure payment…'
                 : `Continue to payment · ${formatPrice(total)}`
               : pending
                 ? 'Placing your order…'
                 : `Place order · ${formatPrice(total)}`}
-          </button>
-          <p className="mt-3 text-sm text-muted">
-            {payByCard
+        </button>
+        <p className="mt-3 text-sm text-muted">
+          {deliveryHint ??
+            (payByCard
               ? `Your order is saved, then Stripe's secure page opens to take ${formatPrice(total)}. If you leave that page, you can pay later from your order page.`
-              : `By placing your order you agree to pay ${formatPrice(total)} as described above.`}
-          </p>
-        </div>
-      </form>
-
-      <OrderSummary lines={lines} subtotal={subtotal} fee={fee} total={total} />
+              : `By placing your order you agree to pay ${formatPrice(total)} as described above.`)}
+        </p>
+      </div>
     </div>
   )
 }
@@ -621,7 +664,7 @@ function DeliveryOptionRow({
 }
 
 // -----------------------------------------------------------------------------
-// Order summary (right column on desktop, below the form on phones)
+// Order summary (right column on desktop, above the submit button on phones)
 // -----------------------------------------------------------------------------
 
 function OrderSummary({
@@ -638,7 +681,7 @@ function OrderSummary({
   return (
     <aside
       aria-labelledby="summary-heading"
-      className="h-fit rounded-[10px] bg-surface p-5 shadow-card lg:sticky lg:top-6"
+      className="h-fit min-w-0 rounded-[10px] bg-surface p-5 shadow-card lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1"
     >
       <div className="mb-4 flex items-baseline justify-between">
         <h2 id="summary-heading" className="text-xl">
@@ -667,7 +710,7 @@ function OrderSummary({
                 {line.quantity}
               </span>
             </div>
-            <div className="flex flex-1 justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
               <div>
                 <p className="font-medium leading-snug">{line.title}</p>
                 <p className="text-sm text-muted">
@@ -687,7 +730,7 @@ function OrderSummary({
         </div>
         <div className="flex justify-between">
           <dt className="text-muted">Delivery</dt>
-          <dd>{fee == null ? 'Choose an option' : fee === 0 ? 'Free' : formatPrice(fee)}</dd>
+          <dd>{fee == null ? 'Not selected' : fee === 0 ? 'Free' : formatPrice(fee)}</dd>
         </div>
         <div
           className="flex justify-between border-t border-line pt-3 text-lg font-semibold"
@@ -695,7 +738,7 @@ function OrderSummary({
           aria-live="polite"
         >
           <dt>Total</dt>
-          <dd>{formatPrice(total)}</dd>
+          <dd>{fee == null ? 'Pending' : formatPrice(total)}</dd>
         </div>
       </dl>
       <p className="mt-3 text-xs text-muted">Prices in USD. Sales tax is not charged.</p>
@@ -738,7 +781,7 @@ function Section({
 
 const inputClass = (invalid: boolean) =>
   cn(
-    'w-full rounded-md border bg-surface px-3 py-2.5 text-base',
+    'w-full min-w-0 rounded-md border bg-surface px-3 py-2.5 text-base',
     'focus:outline-3 focus:outline-offset-0 focus:outline-accent',
     invalid ? 'border-danger' : 'border-line',
   )

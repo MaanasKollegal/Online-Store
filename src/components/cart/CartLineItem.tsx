@@ -60,7 +60,7 @@ export function CartLineItem({ line }: { line: PricedLine }) {
 
       <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h2 className="font-sans text-base font-medium">
+          <h2 className="font-sans text-base font-medium [overflow-wrap:anywhere]">
             <Link href={href} className="no-underline">
               {product.title}
             </Link>
@@ -70,7 +70,7 @@ export function CartLineItem({ line }: { line: PricedLine }) {
           )}
           {message && <p className="mt-1 text-sm text-warning">{message}</p>}
 
-          <div className="mt-3 flex flex-wrap items-center gap-4">
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
             {canChangeQuantity && (
               <form action={updateCartQuantity} className="flex items-center">
                 <input type="hidden" name="productId" value={line.productId} />
@@ -80,12 +80,12 @@ export function CartLineItem({ line }: { line: PricedLine }) {
                   value={line.quantity - 1}
                   disabled={line.quantity <= 1}
                   aria-label={`One fewer ${product.title}`}
-                  className="grid h-9 w-9 place-items-center rounded-l-full border border-line bg-surface text-lg leading-none disabled:opacity-40"
+                  className="grid size-11 place-items-center rounded-l-full border border-line bg-surface text-lg leading-none disabled:opacity-40"
                 >
                   −
                 </PendingButton>
                 <span
-                  className="grid h-9 min-w-10 place-items-center border-y border-line bg-surface px-2 text-sm font-semibold"
+                  className="grid h-11 min-w-9 place-items-center border-y border-line bg-surface px-2 text-sm font-semibold"
                   data-testid="line-quantity"
                 >
                   {line.quantity}
@@ -95,7 +95,7 @@ export function CartLineItem({ line }: { line: PricedLine }) {
                   value={line.quantity + 1}
                   disabled={line.quantity >= line.maxQuantity}
                   aria-label={`One more ${product.title}`}
-                  className="grid h-9 w-9 place-items-center rounded-r-full border border-line bg-surface text-lg leading-none disabled:opacity-40"
+                  className="grid size-11 place-items-center rounded-r-full border border-line bg-surface text-lg leading-none disabled:opacity-40"
                 >
                   +
                 </PendingButton>
@@ -120,7 +120,7 @@ function RemoveForm({ productId, label }: { productId: number; label: string }) 
       <PendingButton
         aria-label={`Remove ${label} from your bag`}
         pendingLabel="Removing…"
-        className="text-sm text-muted underline hover:text-danger"
+        className="min-h-11 text-sm text-muted underline hover:text-danger"
       >
         Remove
       </PendingButton>
