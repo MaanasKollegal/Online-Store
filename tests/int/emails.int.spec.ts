@@ -15,7 +15,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { DeliveryMethod, Order, Product } from '@/payload-types'
 import { POST as webhook } from '@/app/api/stripe/webhook/route'
 import { describeEmailStatus, emailAdapter, emailStatus, parseFrom } from '@/lib/email/config'
-import { dueEmails, flushOrderEmails, isReservedTestAddress } from '@/lib/email/notifications'
+import {
+  dueEmails,
+  flushOrderEmails,
+  isReservedTestAddress,
+  queueOrderEmails,
+} from '@/lib/email/notifications'
 import { escapeHtml, renderOrderEmail, type EmailContext } from '@/lib/email/templates'
 import { placeOrder } from '@/lib/orders/placeOrder'
 import { setStripeForTests } from '@/lib/payments/stripe/client'
@@ -195,6 +200,42 @@ describe('email templates', () => {
     expect(email.subject).toBe('Order #1042 confirmed · Sample Store')
     expect(email.text).toContain('Paid by card: $36.00')
     expect(email.text).not.toContain('Venmo')
+  })
+
+  it.each(['manual', 'stripe'] as const)(
+    'does not promise a refund when a paid %s order is cancelled',
+    (paymentMethod) => {
+      const email = renderOrderEmail(
+        'cancelled',
+        ctx({ paymentMethod, paymentStatus: 'paid', status: 'cancelled' }),
+      )
+      for (const body of [email.html, email.text]) {
+        expect(body).toContain('payment')
+        expect(body).not.toMatch(/refund|business days|haven.t been charged/i)
+      }
+    },
+  )
+
+  it.each([
+    ['unpaid', 'No payment is due'],
+    ['refunded', 'payment was refunded'],
+  ] as const)('reports the recorded %s payment on cancellation', (paymentStatus, message) => {
+    const email = renderOrderEmail('cancelled', ctx({ paymentStatus, status: 'cancelled' }))
+    for (const body of [email.html, email.text]) {
+      expect(body).toContain(message)
+      expect(body).not.toContain('business days')
+    }
+  })
+
+  it('shows a manual payment recorded while the confirmation was waiting', () => {
+    const context = ctx({ paymentStatus: 'paid' })
+    for (const kind of ['confirmation', 'new_order'] as const) {
+      const email = renderOrderEmail(kind, context)
+      for (const body of [email.html, email.text]) {
+        expect(body).toContain('Payment received')
+        expect(body).not.toMatch(/Venmo|Total to pay|Not paid yet|paid by card/i)
+      }
+    }
   })
 
   it('links tracking only for https URLs', () => {
@@ -439,6 +480,75 @@ describe('emails for real orders', () => {
         data: { contactEmail: 'hello@shop.dev' },
       })
     }
+  })
+
+  it('keeps an early full refund quiet even when the payment event is delivered later', async () => {
+    const placed = await placePickupOrder({ paymentMethod: 'stripe' })
+    const order = await orderById(placed.id)
+    const paid = fake.pay(order.stripeCheckoutSessionId!)
+    const refund = fake.signedEvent('charge.refunded', {
+      id: 'ch_refunded_first',
+      object: 'charge',
+      payment_intent: paid.payment_intent,
+      metadata: paid.metadata,
+      amount: order.amount,
+      amount_refunded: order.amount,
+      refunded: true,
+    })
+    const completed = fake.signedEvent('checkout.session.completed', paid)
+    for (const event of [refund, completed, refund]) {
+      expect((await postWebhook(event.body, event.signature)).status).toBe(200)
+      await flushOrderEmails()
+    }
+    const saved = await orderById(order.id)
+    expect(saved.paymentStatus).toBe('refunded')
+    expect(saved.stripePaymentIntentId).toBe(paid.payment_intent)
+    expect(saved.paidAt).toBeTruthy()
+    expect(sendEmail).not.toHaveBeenCalled()
+    expect(await emailLog(order.id)).toEqual([])
+  })
+
+  it('checks the latest refund status before sending a delayed payment alert', async () => {
+    const placed = await placePickupOrder({ paymentMethod: 'stripe' })
+    await payload.update({
+      collection: 'orders',
+      id: placed.id,
+      data: { paymentStatus: 'refunded' },
+    })
+    await flushOrderEmails()
+    // Simulate an earlier payment event reaching the queue after the refund.
+    await queueOrderEmails(payload, placed, { ...placed, paymentStatus: 'paid' })
+    expect(sendEmail).not.toHaveBeenCalled()
+    expect(await emailLog(placed.id)).toEqual([])
+  })
+
+  it('still confirms a paid order once if a partial refund arrives first', async () => {
+    const placed = await placePickupOrder({ paymentMethod: 'stripe' })
+    const order = await orderById(placed.id)
+    const paid = fake.pay(order.stripeCheckoutSessionId!)
+    const refund = fake.signedEvent('charge.refunded', {
+      id: 'ch_partial_first',
+      object: 'charge',
+      payment_intent: paid.payment_intent,
+      metadata: paid.metadata,
+      amount: order.amount,
+      amount_refunded: 100,
+      refunded: false,
+    })
+    const completed = fake.signedEvent('checkout.session.completed', paid)
+    for (const event of [refund, completed, refund]) {
+      expect((await postWebhook(event.body, event.signature)).status).toBe(200)
+      await flushOrderEmails()
+    }
+    const saved = await orderById(order.id)
+    expect(saved.paymentStatus).toBe('paid')
+    expect(saved.internalNotes?.match(/Partly refunded/g)).toHaveLength(1)
+    expect(await emailLog(order.id)).toEqual([
+      'payment: skipped',
+      'confirmation: sent',
+      'new_order: sent',
+    ])
+    expect(sendEmail).toHaveBeenCalledTimes(2)
   })
 
   it('confirms a card order only once Stripe says it is paid, then never twice', async () => {

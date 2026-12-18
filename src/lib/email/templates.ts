@@ -177,17 +177,25 @@ export function renderOrderEmail(kind: OrderEmailKind, ctx: EmailContext): Rende
   const { order, store } = ctx
   const color = safeColor(store.accentColor)
   const n = `#${order.orderNumber}`
-  const paidByCard = order.paymentMethod === 'stripe' && order.paymentStatus === 'paid'
+  const paid = order.paymentStatus === 'paid'
+  const paidByCard = order.paymentMethod === 'stripe' && paid
+  const refunded = order.paymentStatus === 'refunded'
   const viewOrder = button('View your order', ctx.orderUrl, color)
 
   switch (kind) {
     case 'confirmation': {
-      const payment: Block[] = paidByCard
-        ? [paragraph(`Paid by card: ${money(order.amount)}. Thank you!`)]
-        : [
-            paragraph(`Total to pay: ${money(order.amount)}. Nothing has been charged yet.`),
-            ...(ctx.paymentInstructions ? [paragraph(ctx.paymentInstructions)] : []),
-          ]
+      const payment: Block[] = refunded
+        ? [paragraph('Our records show that your payment was refunded.')]
+        : paid
+          ? [
+              paragraph(
+                `${paidByCard ? 'Paid by card' : 'Payment received'}: ${money(order.amount)}. Thank you!`,
+              ),
+            ]
+          : [
+              paragraph(`Total to pay: ${money(order.amount)}. Nothing has been charged yet.`),
+              ...(ctx.paymentInstructions ? [paragraph(ctx.paymentInstructions)] : []),
+            ]
       return layout(ctx, `Order ${n} ${paidByCard ? 'confirmed' : 'received'} · ${store.name}`, [
         heading(`Thanks for your order, ${firstName(order)}!`, color),
         paragraph(
@@ -258,9 +266,11 @@ export function renderOrderEmail(kind: OrderEmailKind, ctx: EmailContext): Rende
         heading('Order cancelled', color),
         paragraph(`Hi ${firstName(order)}, order ${n} has been cancelled.`),
         paragraph(
-          order.paymentStatus === 'paid' || order.paymentStatus === 'refunded'
-            ? 'If you paid for it, your refund is on its way: card refunds usually show up within 5 to 10 business days.'
-            : "You haven't been charged for it.",
+          refunded
+            ? 'Our records show that your payment was refunded.'
+            : paid
+              ? 'We recorded your payment for this order.'
+              : 'No payment is due for this order.',
         ),
         paragraph('If this is unexpected, just reply to this email.'),
       ])
@@ -271,9 +281,13 @@ export function renderOrderEmail(kind: OrderEmailKind, ctx: EmailContext): Rende
         order.customerEmail,
         ...(order.customerPhone ? [formatUSPhone(order.customerPhone)] : []),
       ]
-      const payment = paidByCard
-        ? 'Paid by card (Stripe).'
-        : 'Not paid yet: the customer will pay after ordering.'
+      const payment = refunded
+        ? 'Payment refunded.'
+        : paidByCard
+          ? 'Paid by card (Stripe).'
+          : paid
+            ? 'Payment received.'
+            : 'Not paid yet: the customer will pay after ordering.'
       const where = addressLines(order)
       return layout(
         ctx,

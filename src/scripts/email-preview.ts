@@ -85,6 +85,18 @@ const variants: { file: string; kind: OrderEmailKind; note: string; order: Parti
     order: { paymentMethod: 'stripe', paymentStatus: 'paid' },
   },
   {
+    file: 'cancelled-paid',
+    kind: 'cancelled',
+    note: 'paid, no refund recorded',
+    order: { status: 'cancelled', paymentMethod: 'stripe', paymentStatus: 'paid' },
+  },
+  {
+    file: 'cancelled-refunded',
+    kind: 'cancelled',
+    note: 'refund recorded',
+    order: { status: 'cancelled', paymentMethod: 'stripe', paymentStatus: 'refunded' },
+  },
+  {
     file: 'ready-pickup',
     kind: 'ready',
     note: 'pickup',

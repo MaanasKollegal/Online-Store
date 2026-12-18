@@ -189,6 +189,15 @@ async function sendDueEmails(
     payload.findGlobal({ slug: 'site-settings', depth: 0 }),
     payload.findGlobal({ slug: 'checkout-settings', depth: 0 }),
   ])
+  // A refund can overtake a queued payment. Keep explicit status changes
+  // (such as a cancellation), but don't announce the superseded payment.
+  if (order.paymentStatus === 'refunded') {
+    due.send = due.send.filter(
+      (kind) => kind !== 'confirmation' && kind !== 'new_order' && kind !== 'payment',
+    )
+    due.covered = []
+    if (!due.send.length) return
+  }
   const ownerAddress = settings.orderNotificationEmail || site.contactEmail || null
   const addressFor = (kind: OrderEmailKind) =>
     kind === 'new_order' ? ownerAddress : order.customerEmail

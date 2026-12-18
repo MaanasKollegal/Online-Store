@@ -83,8 +83,22 @@ export async function fulfillCheckoutSession(
   payload: Payload,
   session: Stripe.Checkout.Session,
 ): Promise<StripeOutcome> {
+  const outcome = await recordSessionPayment(payload, session, 'paid')
+  // Notify only after the transaction has committed, once per new payment.
+  if (outcome === 'paid') {
+    await notifyOrderPaid(payload, Number(session.metadata?.orderId ?? session.client_reference_id))
+  }
+  return outcome
+}
+
+/** An early full refund must never publish a transient paid order or queue its emails. */
+async function recordSessionPayment(
+  payload: Payload,
+  session: Stripe.Checkout.Session,
+  finalStatus: 'paid' | 'refunded',
+): Promise<StripeOutcome> {
   if (session.payment_status !== 'paid') return 'not_paid'
-  const outcome = await withSessionOrder(payload, session, async (order, req) => {
+  return withSessionOrder(payload, session, async (order, req) => {
     if (order.paymentStatus === 'paid') return 'already_paid'
     if (order.paymentStatus === 'refunded') return 'ignored'
 
@@ -116,24 +130,29 @@ export async function fulfillCheckoutSession(
         // Paid after the order was already cancelled (e.g. the payment page
         // expired a moment before the payment went through): keep it
         // cancelled and tell the owner, who can refund or re-open it.
-        ...(order.status === 'cancelled' && {
-          internalNotes: withNote(
-            order,
-            'Paid by card after this order was cancelled. Refund it in Stripe, or re-open the order (check stock first: cancelling put the items back).',
-          ),
-        }),
+        ...(order.status === 'cancelled' &&
+          finalStatus === 'paid' && {
+            internalNotes: withNote(
+              order,
+              'Paid by card after this order was cancelled. Refund it in Stripe, or re-open the order (check stock first: cancelling put the items back).',
+            ),
+          }),
       },
       depth: 0,
       req,
     })
-    return 'paid'
+    if (finalStatus === 'refunded') {
+      // Preserve the payment timestamp and both history entries in one commit.
+      await payload.update({
+        collection: 'orders',
+        id: order.id,
+        data: { paymentStatus: 'refunded' },
+        depth: 0,
+        req,
+      })
+    }
+    return finalStatus
   })
-  // Emails only after the transaction has committed (the Orders hook skips
-  // writes made inside it). Once per order: only one caller ever sees 'paid'.
-  if (outcome === 'paid') {
-    await notifyOrderPaid(payload, Number(session.metadata?.orderId ?? session.client_reference_id))
-  }
-  return outcome
 }
 
 /**
@@ -200,7 +219,14 @@ export async function recordRefund(
     const session = await getStripe().checkout.sessions.retrieve(candidate.stripeCheckoutSessionId)
     if (idOf(session.payment_intent) !== paymentIntent || session.metadata?.orderId !== hint)
       return 'ignored'
-    await fulfillCheckoutSession(payload, session)
+    if (charge.refunded) {
+      const outcome = await recordSessionPayment(payload, session, 'refunded')
+      // A concurrent completion may have recorded the payment while we looked
+      // up the session. Verify its saved intent and refund it as usual below.
+      if (outcome !== 'already_paid') return outcome
+    } else {
+      await fulfillCheckoutSession(payload, session)
+    }
     orderId = candidate.id
   }
 

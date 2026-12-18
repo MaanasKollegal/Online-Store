@@ -22,6 +22,10 @@ Code: `src/lib/email/` (settings, templates, sending rules) and
 
 - Each kind of email goes out **at most once per order**. Saving an order again
   without changing it, or a Stripe webhook arriving twice, sends nothing more.
+- Cancelling an order does not issue a refund. The cancellation email mentions
+  a refund only when the payment is marked **Refunded**.
+- If Stripe reports a full refund before the payment confirmation, the shop
+  records both changes without sending a confirmation or new-order alert.
 - A card checkout that is never paid sends nothing: the customer never had an
   order, and Stripe's expiry cancels it quietly after 60 minutes.
 - Emails are sent **after** the save, in the background. A slow or broken mail
