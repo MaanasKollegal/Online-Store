@@ -173,7 +173,9 @@ More things to try:
 | The customer double-clicks, or presses Pay now twice      | One order, one payment page (the open session is reused)                                            |
 | Stripe can't be reached when the order is placed          | The order is saved; the order page says so and offers **Pay now** (gives up after about 30 seconds) |
 | The customer pays but never returns to the site           | The webhook marks the order paid                                                                    |
-| The webhook isn't running                                 | The order page marks it paid when the customer returns                                              |
+| The webhook isn't running                                 | The return link or **Pay now** can confirm a completed payment                                      |
+| Stripe can't look up the original payment page            | The order keeps its original payment page. Try **Pay now** again later                              |
+| A refund arrives before payment confirmation              | The store checks the payment against the saved session before applying the refund                   |
 | The payment page expires (60 minutes)                     | The webhook cancels the unpaid order and restocks it, unless you already changed its status         |
 | A payment arrives for an order that was already cancelled | Marked paid but left cancelled, with a private note to refund or re-open it                         |
 | Stripe charged a different amount than the order total    | Not marked paid; a private note asks you to check it in Stripe                                      |

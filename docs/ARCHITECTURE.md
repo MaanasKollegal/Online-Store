@@ -211,6 +211,15 @@ then asks the provider to start payment. The checkout redirects to Stripe's
 URL; if Stripe fails, the order page shows a notice and **Pay now**. The
 order's `stripeCheckoutSessionId` points at its latest session: a double
 submit or a second "Pay now" retrieves it and reuses it while it's open.
+Only an explicit expiry allows a replacement. A lookup failure leaves the
+existing session in place. A completed session goes through the same payment
+checks as a webhook, even if the customer never used the return link.
+
+Stripe create requests with the same order, previous session and parameters
+share an idempotency key. The expiry is rounded down to the minute to keep
+retries stable. Across that boundary, two requests may create sessions, but
+only the winning session is saved and its URL returned to either shopper.
+Sessions are restricted to the card methods offered at checkout.
 
 **Exactly the order total.** `checkoutSessionParams()` builds `price_data`
 lines from the order's snapshots (title and unit price of each item, then
@@ -228,9 +237,17 @@ minutes out. Success and cancel URLs go back to the order's private page.
 | `charge.refunded`                                                     | Full refund → payment Refunded; partial → private note                                                                       |
 | anything else                                                         | Ignored (200)                                                                                                                |
 
-Changes made here pass `context: { actor: 'Stripe' }`, which the Orders
-history hook records as the actor. The return page trusts a `session_id` only
-if the retrieved session's `metadata.orderId` is this order.
+The numeric order ID locates a candidate. Only a Stripe order with the same
+saved session ID and test/live mode can change. For an early refund, the
+charge metadata locates the order and the saved session must confirm the
+PaymentIntent before the refund is applied. See [Stripe event ordering](https://docs.stripe.com/webhooks#event-ordering).
+
+Payment writes use short SQLite transactions (`stripe/transaction.ts`).
+The transaction includes the fresh order read, the status change, history
+and any inventory adjustment. A failed cancellation rolls all of them back.
+Each request sets the actor to Stripe. A local queue avoids competing for
+SQLite's write lock on the same event loop. Network calls stay outside the
+transaction. Other store writes keep the default adapter behavior.
 
 **Webhook route**: reads the raw body (`request.text()`, needed for the
 signature), `stripe.webhooks.constructEvent()` with
