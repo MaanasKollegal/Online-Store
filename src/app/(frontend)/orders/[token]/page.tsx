@@ -173,7 +173,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
             <p className="mt-2 text-sm">{settings.paymentInstructions}</p>
           )}
           {order.paymentMethod === 'stripe' && order.paymentStatus === 'paid' && (
-            <p className="mt-2 text-sm">Paid by card. Stripe emails the receipt.</p>
+            <p className="mt-2 text-sm">Paid by card through Stripe. Thank you!</p>
           )}
           {awaitingCard && (
             <form action={payNow} className="mt-3">

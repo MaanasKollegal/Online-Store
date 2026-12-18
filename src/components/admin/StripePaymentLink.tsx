@@ -18,9 +18,12 @@ export function StripePaymentLink() {
       <span className="field-label">Card payment (Stripe)</span>
       {typeof paymentIntent === 'string' && paymentIntent ? (
         <>
-          <a href={`${base}/${paymentIntent}`} target="_blank" rel="noopener noreferrer">
-            View in Stripe{livemode ? '' : ' (test mode)'}
-          </a>
+          {/* A block of its own: the label is an inline span. */}
+          <div>
+            <a href={`${base}/${paymentIntent}`} target="_blank" rel="noopener noreferrer">
+              View in Stripe{livemode ? '' : ' (test mode)'}
+            </a>
+          </div>
           <p className="field-description" style={{ marginTop: 4 }}>
             Refund from Stripe; this order then shows the payment as refunded.
           </p>
