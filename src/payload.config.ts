@@ -20,6 +20,7 @@ import { Media } from './collections/Media'
 import { Users } from './collections/Users'
 import { CheckoutSettings } from './globals/CheckoutSettings'
 import { SiteSettings } from './globals/SiteSettings'
+import { emailAdapter } from './lib/email/config'
 import { plugins } from './plugins'
 
 const filename = fileURLToPath(import.meta.url)
@@ -76,6 +77,13 @@ export default buildConfig({
 
   // Image processing for uploads (resizing, WebP, focal point crops).
   sharp,
+
+  /**
+   * Order emails (src/lib/email). SMTP settings come from .env; without them
+   * this is undefined and Payload's console adapter logs each email (to and
+   * subject) in the terminal instead of sending it. See docs/EMAIL.md.
+   */
+  email: emailAdapter(),
 
   plugins,
 })

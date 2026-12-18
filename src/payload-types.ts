@@ -1302,6 +1302,10 @@ export interface CheckoutSetting {
    */
   paymentInstructions: string;
   /**
+   * You get an email for each new order (pay-after orders when placed, card orders once paid). Empty: uses the contact email from Site settings.
+   */
+  orderNotificationEmail?: string | null;
+  /**
    * Caps how many of a single product one order can include (stock limits still apply).
    */
   maxQuantityPerItem: number;
@@ -1342,6 +1346,7 @@ export interface CheckoutSettingsSelect<T extends boolean = true> {
   pausedMessage?: T;
   paymentOptions?: T;
   paymentInstructions?: T;
+  orderNotificationEmail?: T;
   maxQuantityPerItem?: T;
   firstOrderNumber?: T;
   updatedAt?: T;
