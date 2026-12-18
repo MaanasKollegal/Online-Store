@@ -43,7 +43,32 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
-    mimeTypes: ['image/*'],
+    /**
+     * Only ordinary photo formats. Security notes:
+     *
+     * - Not `image/*`: that includes SVG, which is XML that can contain
+     *   <script>. Payload 3.96 already serves SVGs with a script-blocking CSP,
+     *   but a store has no need for them, so they are refused outright. A logo
+     *   should be uploaded as PNG or WebP.
+     * - Payload checks the file's real contents (magic bytes, via the
+     *   `file-type` package), not just its name or the browser's claimed type,
+     *   so `evil.html` renamed to `photo.jpg` is rejected. It also always
+     *   blocks executables, HTML and scripts, sanitises file names, and stops
+     *   path tricks like `../../`.
+     * - Size: Payload refuses uploads over 20 MB (its default). The photo is
+     *   then shrunk to 2400 px below, and sharp refuses images over ~268
+     *   megapixels ("decompression bombs").
+     * - Upload needs an admin login (`create: isAdmin` above).
+     * - Privacy: phone photos carry EXIF data, often including the GPS
+     *   location where they were taken (your home or kitchen). Every original
+     *   passes through sharp because `resizeOptions` is set below, and sharp
+     *   drops EXIF unless `withMetadata` is turned on, so it never reaches
+     *   shoppers. Keep it that way: don't add `withMetadata: true`.
+     *
+     * iPhones convert HEIC photos to JPEG automatically when the site only
+     * accepts these types.
+     */
+    mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'],
     focalPoint: true,
     resizeOptions: {
       width: 2400,
