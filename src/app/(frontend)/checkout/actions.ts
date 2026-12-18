@@ -54,8 +54,8 @@ export async function placeOrderAction(
   const result = await placeOrder(payload, { cart, form: formData })
 
   if (result.ok) {
-    // The order exists and its stock is reserved: the bag's job is done.
-    await writeCart([])
+    // A retry may arrive after the shopper has started another bag.
+    if (result.created) await writeCart([])
 
     // `redirect()` works by throwing a special error, so it must not sit
     // inside a try/catch. In a Server Action it becomes a client-side

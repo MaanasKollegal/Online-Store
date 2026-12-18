@@ -43,6 +43,7 @@ import {
 } from 'react'
 
 import { placeOrderAction } from '@/app/(frontend)/checkout/actions'
+import { serializeCart } from '@/lib/cart/cart'
 import {
   CHECKOUT_FIELDS,
   deliveryFieldErrors,
@@ -267,7 +268,7 @@ export function CheckoutForm({
             <p className="font-semibold">{state.message}</p>
             {showBagLink && (
               <p className="mt-1">
-                <Link href="/cart" className="underline">
+                <Link href="/cart" prefetch={false} className="underline">
                   Review your bag
                 </Link>
               </p>
@@ -484,7 +485,8 @@ export function CheckoutForm({
           )}
         </Section>
 
-        {/* Hidden fields: the total the customer is agreeing to, and this checkout's ID. */}
+        {/* Compare the displayed items as well as the total with the current bag. */}
+        <input type="hidden" name="expectedCart" value={serializeCart(lines)} />
         <input type="hidden" name="expectedTotal" value={total} />
         <input type="hidden" name="checkoutId" value={checkoutId} />
       </form>

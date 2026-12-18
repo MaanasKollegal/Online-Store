@@ -42,7 +42,7 @@ import {
 } from 'payload'
 
 import type { DeliveryMethod, Order } from '@/payload-types'
-import type { CartLine } from '@/lib/cart/cart'
+import { serializeCart, type CartLine } from '@/lib/cart/cart'
 import { loadPricedCart } from '@/lib/cart/load'
 import type { PricedLine } from '@/lib/cart/pricing'
 import { deliveryFieldErrors, parseCheckout, type FieldErrors } from '@/lib/checkout/schema'
@@ -63,7 +63,7 @@ export type PlaceOrderErrorCode =
   | 'error' // anything unexpected (logged)
 
 export type PlaceOrderResult =
-  | { ok: true; order: Order; payment: PaymentStart }
+  | { ok: true; created: boolean; order: Order; payment: PaymentStart }
   | { ok: false; code: PlaceOrderErrorCode; message: string; fieldErrors?: FieldErrors }
 
 export type PlaceOrderArgs = {
@@ -111,9 +111,21 @@ export async function placeOrder(
   if (existing) {
     return {
       ok: true,
+      created: false,
       order: existing,
       payment: await startPaymentFor(payload, existing, serverUrl),
     }
+  }
+
+  // Another tab can replace the cookie with a different bag at the same total.
+  // Only use the form snapshot to detect a mismatch. Orders still use the cookie
+  // and current database prices. Internal callers (such as the seed script)
+  // pass their own cart directly, without a browser form or a shared cookie.
+  if (form instanceof FormData && form.get('expectedCart') !== serializeCart(cart)) {
+    return fail(
+      'cart_changed',
+      'Your bag changed since you opened checkout. Please review it before ordering.',
+    )
   }
 
   // ---- 2. Store open? ----
@@ -266,7 +278,12 @@ export async function placeOrder(
     // that one created the order: return it (its stock is already reserved).
     const winner = await findOrderByCheckoutId(payload, input.checkoutId)
     if (winner) {
-      return { ok: true, order: winner, payment: await startPaymentFor(payload, winner, serverUrl) }
+      return {
+        ok: true,
+        created: false,
+        order: winner,
+        payment: await startPaymentFor(payload, winner, serverUrl),
+      }
     }
 
     payload.logger.error({ err: error, msg: 'placeOrder failed' })
@@ -282,7 +299,7 @@ export async function placeOrder(
   // opens a Stripe Checkout page, or returns { kind: 'failed' } and the order
   // page offers "Pay now" (see src/lib/payments).
   const payment = await startPaymentFor(payload, order, serverUrl)
-  return { ok: true, order, payment }
+  return { ok: true, created: true, order, payment }
 }
 
 // -----------------------------------------------------------------------------

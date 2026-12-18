@@ -12,6 +12,7 @@ import { getPayload, type Payload } from 'payload'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { DeliveryMethod, Product } from '@/payload-types'
+import { serializeCart } from '@/lib/cart/cart'
 import { placeOrder } from '@/lib/orders/placeOrder'
 
 let payload: Payload
@@ -57,6 +58,16 @@ const form = (overrides: Record<string, unknown> = {}) => ({
   checkoutId: randomUUID(),
   ...overrides,
 })
+
+const pickupForm = (expectedTotal: number, checkoutId = randomUUID()) => {
+  const submitted = new FormData()
+  for (const [field, value] of Object.entries(
+    form({ deliveryMethod: pickup.id, expectedTotal, checkoutId }),
+  )) {
+    submitted.set(field, String(value))
+  }
+  return submitted
+}
 
 beforeAll(async () => {
   payload = await getPayload({ config })
@@ -171,6 +182,42 @@ describe('placeOrder', () => {
     if (!first.ok || !again.ok) return
     expect(again.order.id).toBe(first.order.id)
     expect(await stockOf(sauce.id)).toBe(4) // deducted once
+  })
+
+  it('refuses a different bag even when the replacement costs exactly the same', async () => {
+    const replacement = await makeProduct('Other sauce', 2400, 4)
+    const checkoutId = randomUUID()
+    const submitted = pickupForm(2400, checkoutId)
+    submitted.set('expectedCart', serializeCart([{ productId: sauce.id, quantity: 2 }]))
+    const cart = [{ productId: replacement.id, quantity: 1 }]
+    const result = await placeOrder(payload, { cart, form: submitted })
+    expect(result).toMatchObject({ ok: false, code: 'cart_changed' })
+    expect(await stockOf(sauce.id)).toBe(5)
+    expect(await stockOf(replacement.id)).toBe(4)
+    expect(
+      (await payload.count({ collection: 'orders', where: { checkoutId: { equals: checkoutId } } }))
+        .totalDocs,
+    ).toBe(0)
+  })
+
+  it('requires a browser snapshot on first submit and preserves a new bag on replay', async () => {
+    const cart = [{ productId: sauce.id, quantity: 1 }]
+    const submitted = pickupForm(1200)
+    expect(await placeOrder(payload, { cart, form: submitted })).toMatchObject({
+      ok: false,
+      code: 'cart_changed',
+    })
+    submitted.set('expectedCart', serializeCart(cart))
+    const first = await placeOrder(payload, { cart, form: submitted })
+    if (!first.ok) throw new Error(first.message)
+    expect(first.created).toBe(true)
+    const retry = await placeOrder(payload, {
+      cart: [{ productId: dress.id, quantity: 1 }],
+      form: submitted,
+    })
+    expect(retry).toMatchObject({ ok: true, created: false, order: { id: first.order.id } })
+    expect(await stockOf(sauce.id)).toBe(4)
+    expect(await stockOf(dress.id)).toBe(2)
   })
 
   it('charges the delivery fee under the free-delivery threshold', async () => {

@@ -121,6 +121,35 @@ test.describe('Shopping journey', () => {
     }
   })
 
+  test('a bag edited in another tab must be reviewed before ordering', async ({ browser }) => {
+    test.skip(!(await acceptingOrders()), 'Orders are paused in Checkout settings.')
+    const context = await browser.newContext()
+    try {
+      await context.addCookies(await page.context().cookies())
+      const checkout = await context.newPage()
+      await checkout.goto(`${BASE}/checkout`)
+      await checkout.getByRole('textbox', { name: /Email/ }).fill(E2E_EMAIL)
+      await checkout.getByRole('textbox', { name: /Full name/ }).fill('Test Shopper')
+      await checkout.getByRole('textbox', { name: /Phone/ }).fill('415 555 0199')
+      await checkout.getByRole('radio', { name: new RegExp(data.pickup.name) }).check()
+
+      const other = await context.newPage()
+      await other.goto(`${BASE}/cart`)
+      await other.getByRole('button', { name: `One fewer ${data.product.title}` }).click()
+      await expect(other.getByTestId('cart-subtotal')).toHaveText('$12.00')
+
+      await checkout.getByRole('button', { name: 'Place order · $24.00' }).click()
+      const alert = checkout.locator('#checkout-message')
+      await expect(alert).toContainText('Your bag changed')
+      await expect(alert).toBeFocused()
+      await alert.getByRole('link', { name: 'Review your bag' }).click()
+      await expect(checkout.getByTestId('cart-subtotal')).toHaveText('$12.00')
+      expect(await stockOf(data.product.id)).toBe(5)
+    } finally {
+      await context.close()
+    }
+  })
+
   test('an empty checkout also posts and shows errors without JavaScript', async ({ browser }) => {
     test.skip(!(await acceptingOrders()), 'Orders are paused in Checkout settings.')
     const context = await browser.newContext({ javaScriptEnabled: false })
