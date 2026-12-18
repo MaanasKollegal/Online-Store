@@ -41,6 +41,21 @@ test.afterAll(async () => {
 
 const bagLink = () => page.getByRole('link', { name: /^Bag,/ })
 
+/** Change only the disposable $12 product, keeping a previous amount on file. */
+async function setTestPriceEnabled(enabled: boolean) {
+  const payload = await getTestPayload()
+  await payload.update({
+    collection: 'products',
+    id: data.product.id,
+    data: {
+      _status: 'published',
+      priceInUSD: 1200,
+      priceInUSDEnabled: enabled,
+      compareAtPriceInUSD: enabled ? null : 1500,
+    },
+  })
+}
+
 test.describe('Shopping journey', () => {
   test('an empty bag shows the empty state, and checkout sends you back to it', async () => {
     await page.goto(`${BASE}/cart`)
@@ -52,6 +67,43 @@ test.describe('Shopping journey', () => {
   test('a sold-out product cannot be added', async () => {
     await page.goto(`${BASE}/products/${data.soldOut.slug}`)
     await expect(page.getByRole('button', { name: 'Sold out' })).toBeDisabled()
+  })
+
+  test('disabling a price blocks a stale add and removes old offers', async ({ page: shopper }) => {
+    await shopper.goto(`${BASE}/products/${data.product.slug}`)
+    const add = shopper.getByRole('button', { name: 'Add to bag' })
+    await expect(add).toBeEnabled()
+    try {
+      await setTestPriceEnabled(false)
+      await add.click()
+      await expect(shopper.getByRole('button', { name: 'Unavailable' })).toBeDisabled()
+      await expect(shopper.getByRole('link', { name: 'Bag, empty' })).toBeVisible()
+      const details = shopper.getByRole('heading', { level: 1 }).locator('..')
+      await expect(details).not.toContainText(/\$12\.00|\$15\.00|In stock|Only \d+ left/)
+      await expect(add).toHaveCount(0)
+
+      await shopper.goto(`${BASE}/search?q=${encodeURIComponent(data.product.title)}`)
+      const card = shopper.locator(`main article a[href="/products/${data.product.slug}"]`)
+      await expect(card).toContainText('Unavailable')
+      await expect(card).not.toContainText(/\$|Sale/)
+    } finally {
+      await setTestPriceEnabled(true)
+    }
+  })
+
+  test('an old quantity control cannot increase an unpriced item', async ({ page: shopper }) => {
+    await shopper.goto(`${BASE}/products/${data.product.slug}`)
+    await shopper.getByRole('button', { name: 'Add to bag' }).click()
+    await shopper.getByRole('link', { name: 'Bag, 1 item' }).click()
+    const increase = shopper.getByRole('button', { name: `One more ${data.product.title}` })
+    await expect(increase).toBeEnabled()
+    try {
+      await setTestPriceEnabled(false)
+      await increase.click()
+      await expect(shopper.getByRole('heading', { name: 'Your bag is empty' })).toBeVisible()
+    } finally {
+      await setTestPriceEnabled(true)
+    }
   })
 
   test('adding to the bag updates the header count', async () => {

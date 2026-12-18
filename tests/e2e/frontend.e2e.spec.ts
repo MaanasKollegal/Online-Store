@@ -48,12 +48,11 @@ test.describe('Storefront', () => {
     await productLinks.first().click()
     await expect(page).toHaveURL(/\/products\//)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
-    // In stock: "Add to bag". Sold out: a disabled "Sold out" button. Already
-    // as many in the bag as allowed: a link to the bag instead.
+    // A shopper can add the item, see why it cannot be bought or visit a full bag.
     // (tests/e2e/checkout.e2e.spec.ts covers adding to the bag in detail.)
     await expect(
       page
-        .getByRole('button', { name: /^(Add to bag|Sold out)$/ })
+        .getByRole('button', { name: /^(Add to bag|Sold out|Unavailable)$/ })
         .or(page.getByRole('link', { name: /view (your )?bag/i }))
         .first(),
     ).toBeVisible()

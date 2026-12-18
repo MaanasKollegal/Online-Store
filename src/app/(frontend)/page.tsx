@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { ImagePlaceholder } from '@/components/ImagePlaceholder'
 import { ProductGrid } from '@/components/ProductGrid'
 import { RichText } from '@/components/RichText'
-import { stockStatus } from '@/lib/catalog'
+import { sellingPrice, stockStatus } from '@/lib/catalog'
 import { cn } from '@/lib/cn'
 import { asMedia, mediaUrl } from '@/lib/media'
 import { getHomeProducts, getSiteSettings, getVisibleCategories } from '@/lib/queries'
@@ -20,13 +20,13 @@ export default async function HomePage() {
   const heroImage = asMedia(settings.heroImage)
   const whatsapp = whatsappLink(settings.whatsappNumber)
   // Use the already-visible catalog when the owner hasn't provided a banner.
-  // Never promote a sold-out product or an empty photo slot.
+  // Only promote products with a photo that shoppers can buy.
   const previews = heroImage
     ? []
     : products
         .flatMap((product) => {
           const photo = asMedia(product.gallery?.[0]?.image)
-          if (!photo || stockStatus(product) === 'out') return []
+          if (!photo || sellingPrice(product) === null || stockStatus(product) === 'out') return []
           return [{ title: product.title, slug: product.slug, src: mediaUrl(photo, 'card') }]
         })
         .filter((item) => item.src)

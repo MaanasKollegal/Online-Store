@@ -3,7 +3,14 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_SORT, isOnSale, parsePage, parseSort, stockStatus } from '@/lib/catalog'
+import {
+  DEFAULT_SORT,
+  isOnSale,
+  parsePage,
+  parseSort,
+  sellingPrice,
+  stockStatus,
+} from '@/lib/catalog'
 import { mediaUrl } from '@/lib/media'
 import { formatPrice } from '@/lib/money'
 import { whatsappLink } from '@/lib/whatsapp'
@@ -75,11 +82,29 @@ describe('stockStatus', () => {
   })
 })
 
+describe('sellingPrice', () => {
+  it.each([
+    [true, 1250, 1250],
+    [true, 0, null],
+    [true, -1, null],
+    [true, 0.5, null],
+    [true, Infinity, null],
+    [true, null, null],
+    [false, 1250, null],
+    [null, 1250, null],
+  ] as const)('enabled %j with %j cents gives %j', (priceInUSDEnabled, priceInUSD, expected) => {
+    const product = { priceInUSDEnabled, priceInUSD, compareAtPriceInUSD: 1500 }
+    expect(sellingPrice(product)).toBe(expected)
+    expect(isOnSale(product)).toBe(expected !== null)
+  })
+})
+
 describe('isOnSale', () => {
   it('is true only when the original price is higher', () => {
-    expect(isOnSale({ priceInUSD: 2800, compareAtPriceInUSD: 3600 })).toBe(true)
-    expect(isOnSale({ priceInUSD: 2800, compareAtPriceInUSD: 2800 })).toBe(false)
-    expect(isOnSale({ priceInUSD: 2800, compareAtPriceInUSD: null })).toBe(false)
+    const product = { priceInUSDEnabled: true, priceInUSD: 2800 }
+    expect(isOnSale({ ...product, compareAtPriceInUSD: 3600 })).toBe(true)
+    expect(isOnSale({ ...product, compareAtPriceInUSD: 2800 })).toBe(false)
+    expect(isOnSale({ ...product, compareAtPriceInUSD: null })).toBe(false)
   })
 })
 

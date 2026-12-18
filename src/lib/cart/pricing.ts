@@ -11,6 +11,7 @@
  *     `cartIssueMessage`)
  *   - ./load.ts (server): fetches the products and calls `priceCart`
  */
+import { sellingPrice } from '@/lib/catalog'
 import type { Product } from '@/payload-types'
 
 import type { CartLine } from './cart'
@@ -84,8 +85,8 @@ export const priceCart = (
         issue: 'unavailable',
       }
     }
-    const unitPrice = product.priceInUSD ?? 0
-    if (!product.priceInUSDEnabled || unitPrice <= 0) {
+    const unitPrice = sellingPrice(product)
+    if (unitPrice === null) {
       return {
         ...base,
         product,
