@@ -25,7 +25,7 @@ _Admin_. Accounts with only the _Customer_ role can't open the admin.
 | Settings | **Site settings**     | Store name, logo, colours, home page and contact details    |
 | Orders   | **Delivery options**  | Shipping, local drop-off and pickup: fees and where they go |
 | Orders   | **Orders**            | Every order placed in the shop                              |
-| Orders   | **Checkout settings** | Pause orders, payment instructions, limits                  |
+| Orders   | **Checkout settings** | Pause orders, card or pay-later, payment instructions       |
 
 The dashboard (the first screen after login) starts with **Orders at a
 glance**: how many orders are new, being prepared or ready, shipped, and not
@@ -112,14 +112,17 @@ Changes show up on the next page load.
 
 ![Order history](screenshots/admin-order-history.jpg)
 
-A new order appears under **Orders → Orders** with status **New** and payment
-**Not paid yet**. Nothing is charged online yet, so a typical order goes:
+A new order appears under **Orders → Orders** with status **New**. Card
+orders arrive already **Paid** once the customer finishes on Stripe's page
+(see [Card payments](#card-payments)); "pay after ordering" orders arrive
+**Not paid yet**. A typical order goes:
 
-1. **Contact the customer** to arrange payment. Their email and phone are in
-   the sidebar and on the _Customer & delivery_ tab, with the delivery address
-   or pickup choice and any note they left.
+1. For a pay-after-ordering order, **contact the customer** to arrange
+   payment. Their email and phone are in the sidebar and on the _Customer &
+   delivery_ tab, with the delivery address or pickup choice and any note
+   they left.
 2. When the money arrives, set **Payment Status** to **Paid** and **Save**.
-   The paid date is recorded.
+   The paid date is recorded. (Card orders do this by themselves.)
 3. Set **Status** to **Preparing** while you pack it, then **Ready for pickup /
    drop-off** or **Shipped**. For shipping, add the tracking number and link
    on the _Fulfilment_ tab; the customer's page shows a "Track your parcel"
@@ -177,10 +180,44 @@ greyed out with the reason ("Only delivers to CA.").
 - **Accepting orders**: untick to pause the shop (e.g. while travelling). The
   bag still works; the bag and checkout pages show your **paused message** and
   no order can be placed.
-- **Payment instructions**: shown at checkout and on the order page until the
-  order is marked paid. Say how you'll collect payment.
+- **How customers can pay**: _Pay after ordering only_, _Card only (Stripe)_
+  or _Card or pay after ordering_. Card payments need Stripe set up first
+  (the line underneath says whether it is); until then the shop uses pay
+  after ordering. See [Card payments](#card-payments).
+- **Pay-after-ordering instructions**: shown at checkout and on the order page
+  until the order is marked paid. Say how you'll collect payment.
 - **Most of one item per order**: a cap on top of stock (default 10).
 - **First order number**: used only before the first order (default 1001).
+
+## Card payments
+
+![Checkout settings with Stripe](screenshots/admin-checkout-settings-stripe.jpg)
+
+Customers can pay by card on Stripe's secure page. Setting it up (a Stripe
+account and keys in `.env`) is a one-time technical step:
+[STRIPE.md](STRIPE.md). Then choose a card option under **Checkout settings →
+How customers can pay**.
+
+What changes for you:
+
+- **Card orders mark themselves Paid.** The order's History shows
+  "Payment: Not paid yet → Paid" by **Stripe**, and the sidebar has a
+  **View in Stripe** link to the payment.
+- **A customer who leaves Stripe's page without paying** has an order that
+  stays **New / Not paid yet**, with the items held. Their order page has a
+  **Pay now** button. If they don't pay within about an hour, the order is
+  **cancelled automatically** and the items go back into stock (History:
+  "by Stripe").
+- **Refunds** are made in the Stripe Dashboard (**Payments** → the payment →
+  **Refund**). A full refund sets the order's Payment Status to **Refunded**
+  by itself; then set the order's Status to **Refunded** or **Cancelled** if
+  the items are coming back into stock. A partial refund adds a private note.
+- **A private note from Stripe** (on the _Fulfilment_ tab) means something
+  needs a look: for example a payment that didn't match the order total, or a
+  payment that arrived after the order was cancelled.
+
+While testing, Stripe is in test mode: use the test card
+4242 4242 4242 4242, and no real money moves.
 
 ## Backups
 

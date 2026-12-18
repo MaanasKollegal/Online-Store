@@ -48,7 +48,9 @@ import type { PricedLine } from '@/lib/cart/pricing'
 import { deliveryFieldErrors, parseCheckout, type FieldErrors } from '@/lib/checkout/schema'
 import { checkEligibility, deliveryFee, needsAddress } from '@/lib/delivery'
 import { formatPrice } from '@/lib/money'
-import { getPaymentProvider, type PaymentStart } from '@/lib/payments'
+import { startPaymentFor, type PaymentStart } from '@/lib/payments'
+import { availablePaymentMethods, choosePaymentMethod } from '@/lib/payments/options'
+import { cardPaymentsAvailable } from '@/lib/payments/stripe/config'
 import { normalizeUSPhone } from '@/lib/us'
 
 export type PlaceOrderErrorCode =
@@ -104,13 +106,32 @@ export async function placeOrder(
 
   // Same checkout submitted again (double click, browser retry)? Return the
   // order it already created instead of making a second one.
+  // (For a card order that isn't paid yet, send them on to payment again.)
   const existing = await findOrderByCheckoutId(payload, input.checkoutId)
-  if (existing) return { ok: true, order: existing, payment: { kind: 'none' } }
+  if (existing) {
+    return {
+      ok: true,
+      order: existing,
+      payment: await startPaymentFor(payload, existing, serverUrl),
+    }
+  }
 
   // ---- 2. Store open? ----
   const settings = await payload.findGlobal({ slug: 'checkout-settings', depth: 0 })
   if (settings.acceptingOrders === false) {
     return fail('paused', settings.pausedMessage || 'We are not taking new orders right now.')
+  }
+
+  // How the customer pays: one of the ways Checkout settings offer (card
+  // only when Stripe keys are set up).
+  const paymentMethod = choosePaymentMethod(
+    availablePaymentMethods(settings.paymentOptions, cardPaymentsAvailable()),
+    input.paymentMethod,
+  )
+  if (!paymentMethod) {
+    return fail('invalid', 'Please choose how to pay.', {
+      paymentMethod: 'That way to pay is not available right now. Please choose another.',
+    })
   }
 
   // ---- 3. Bag ----
@@ -234,7 +255,7 @@ export async function placeOrder(
         : undefined,
       status: 'pending',
       paymentStatus: 'unpaid',
-      paymentMethod: getPaymentProvider().id,
+      paymentMethod,
       stockReserved: true,
     })
 
@@ -244,7 +265,9 @@ export async function placeOrder(
     // Lost a race with an identical submission of this same checkout? Then
     // that one created the order: return it (its stock is already reserved).
     const winner = await findOrderByCheckoutId(payload, input.checkoutId)
-    if (winner) return { ok: true, order: winner, payment: { kind: 'none' } }
+    if (winner) {
+      return { ok: true, order: winner, payment: await startPaymentFor(payload, winner, serverUrl) }
+    }
 
     payload.logger.error({ err: error, msg: 'placeOrder failed' })
     return fail(
@@ -255,14 +278,10 @@ export async function placeOrder(
 
   // ---- 8. Payment ----
   // Outside the try above: the order exists now, so a payment hiccup must
-  // never release its stock. (Manual payment can't fail; Phase 3's Stripe
-  // provider should return an error the confirmation page can show, letting
-  // the customer retry payment for the same order.)
-  const payment = await getPaymentProvider().startPayment({
-    order,
-    payload,
-    confirmationUrl: new URL(`/orders/${order.accessToken}`, serverUrl).toString(),
-  })
+  // never release its stock. Manual payment has nothing to do; for cards this
+  // opens a Stripe Checkout page, or returns { kind: 'failed' } and the order
+  // page offers "Pay now" (see src/lib/payments).
+  const payment = await startPaymentFor(payload, order, serverUrl)
   return { ok: true, order, payment }
 }
 

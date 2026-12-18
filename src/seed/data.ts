@@ -325,12 +325,22 @@ export const deliveryMethods = [
   },
 ]
 
-/** Admin → Orders → Checkout settings (the same values as the field defaults). */
+/**
+ * Admin → Orders → Checkout settings. The same as the field defaults, except
+ * the payment instructions: the field's default still says "No payment is
+ * taken online yet" (Phase 2 wording), which would contradict the card option
+ * once Stripe is on. The default itself is left alone because changing a
+ * column default makes Payload's dev push rebuild the table, which breaks the
+ * in-place upgrade from a Phase 2 database (see CheckoutSettings.ts).
+ */
 export const checkoutSettings = {
   acceptingOrders: true,
   pausedMessage: 'We are not taking new orders right now. Please check back soon!',
+  // Card payments stay off until Stripe keys are in .env and the owner picks
+  // "Card or pay after ordering" here (docs/STRIPE.md).
+  paymentOptions: 'pay_later' as const,
   paymentInstructions:
-    "No payment is taken online yet. After you order, we'll text or email you to arrange payment by Venmo, Zelle or cash on drop-off.",
+    "After you order, we'll text or email you to arrange payment by Venmo, Zelle or cash on drop-off.",
   maxQuantityPerItem: 10,
   firstOrderNumber: 1001,
 }

@@ -110,9 +110,11 @@ price, collection, featured) and admin layout.
 Orders are used from Phase 2 (`src/collections/Orders/`, an override like
 Products). Carts, addresses and transactions exist in the database but stay
 **hidden from the admin menu**: the bag is a cookie (below), addresses are
-stored on the order, and transactions arrive with Stripe in Phase 3. They can't
-be switched off: the plugin's type generator always references them, and
-disabling them breaks `npm run generate:types`.
+stored on the order, and card payments (Phase 3) use our own Stripe code with
+Stripe as the payment record, not the plugin's adapter and transactions (see
+[Payments](#payments)). They can't be switched off: the plugin's type
+generator always references them, and disabling them breaks
+`npm run generate:types`.
 
 ## Cart, checkout and orders
 
@@ -121,6 +123,7 @@ product page ──"Add to bag"──► addToCart()          ─┐
 /cart        ──− / + / Remove─► updateCartQuantity() ─┼─► `cart` cookie "12*2.15*1"
                                 removeFromCart()     ─┘   (product id * quantity, max 50 lines)
 /checkout    ──"Place order"──► placeOrderAction() ──► placeOrder()  (src/lib/orders/placeOrder.ts)
+             or "Continue to payment"
                                     │                      1. validate the form (zod, src/lib/checkout/schema.ts)
                                     │                      2. same checkoutId already ordered? return that order
                                     │                      3. orders paused? → message
@@ -131,8 +134,10 @@ product page ──"Add to bag"──► addToCart()          ─┐
                                     │                      7. take stock, product by product (atomic)
                                     │                      8. create the order (number, token, snapshots)
                                     │                      9. payment provider: manual → nothing to do
+                                    │                         stripe → Checkout Session (see Payments)
                                     ▼
                         clear the cookie, redirect to /orders/<token>?placed=1
+                        (card: to checkout.stripe.com instead)
 ```
 
 **The bag** (`src/lib/cart/`): `cart.ts` parses and edits the cookie value
@@ -173,17 +178,90 @@ here, so step 7 is one conditional update per product
 `payload.db.updateOne` with `$inc`). If a later line or the order insert
 fails, the lines already taken are given back.
 
-**Payment seam** (`src/lib/payments/`): a `PaymentProvider` has
-`startPayment({ order, confirmationUrl })` and returns either `none` (manual:
-show the instructions) or a `redirect` URL (Stripe Checkout in Phase 3). The
-order is created first, unpaid, so a failed or abandoned payment never loses
-the order.
-
 **Admin pieces** (`src/components/admin/`): `OrdersOverview` (dashboard tiles
 and latest orders, a Server Component using the Local API),
 `CustomerLinkField` (copyable order link), `HistoryRowLabel` and
-`OrderItemRowLabel` (row titles). They are registered by path in the config;
-run `npm run generate:importmap` after adding one.
+`OrderItemRowLabel` (row titles), `StripeStatusField` (is Stripe set up, in
+Checkout settings) and `StripePaymentLink` (an order's payment in the Stripe
+Dashboard). They are registered by path in the config; run
+`npm run generate:importmap` after adding one.
+
+## Payments
+
+Setup for the owner: [STRIPE.md](STRIPE.md). How the code fits together:
+
+```text
+src/lib/payments/
+  index.ts          getPaymentProvider(method), startPaymentFor(order): catches errors → {kind:'failed'}
+  types.ts          PaymentProvider.startPayment() → none | redirect(url) | failed(message)
+  manual.ts         "pay after ordering": nothing to do
+  options.ts        Checkout settings' "How customers can pay" → the methods offered (card only if Stripe is ready)
+  stripe/
+    config.ts       reads STRIPE_* from .env; refuses live keys without STRIPE_LIVE_MODE=true (no SDK import)
+    client.ts       lazy Stripe SDK client (15 s timeout, 1 retry); tests swap in a fake
+    session.ts      order → Checkout Session params; lines must add up to order.amount
+    index.ts        the provider: reuse the order's open session, or create one and save its id
+    fulfill.ts      Stripe's answers → order changes (shared by the webhook and the return page)
+src/app/api/stripe/webhook/route.ts   verifies the signature on the raw body, then fulfill.ts
+src/app/(frontend)/orders/[token]/    ?session_id= confirmation, "Pay now" (actions.ts)
+```
+
+**Order first.** `placeOrder()` saves the order (unpaid, stock held) and only
+then asks the provider to start payment. The checkout redirects to Stripe's
+URL; if Stripe fails, the order page shows a notice and **Pay now**. The
+order's `stripeCheckoutSessionId` points at its latest session: a double
+submit or a second "Pay now" retrieves it and reuses it while it's open.
+Only an explicit expiry allows a replacement. A lookup failure leaves the
+existing session in place. A completed session goes through the same payment
+checks as a webhook, even if the customer never used the return link.
+
+Stripe create requests with the same order, previous session and parameters
+share an idempotency key. The expiry is rounded down to the minute to keep
+retries stable. Across that boundary, two requests may create sessions, but
+only the winning session is saved and its URL returned to either shopper.
+Sessions are restricted to the card methods offered at checkout.
+
+**Exactly the order total.** `checkoutSessionParams()` builds `price_data`
+lines from the order's snapshots (title and unit price of each item, then
+"Delivery: <name>" and "Sales tax" when not 0) and throws `AmountMismatchError`
+unless they add up to `order.amount`. Session metadata carries the order id
+and number, `client_reference_id` the order id, and `expires_at` is 60
+minutes out. Success and cancel URLs go back to the order's private page.
+
+**Fulfilment** (`fulfill.ts`), each step idempotent:
+
+| Stripe event / source                                                 | Effect on the order                                                                                                          |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `checkout.session.completed`, `…async_payment_succeeded`, return page | Paid, if `amount_total` = `order.amount` and currency is USD (else a private note). Saves the PaymentIntent id and live flag |
+| `checkout.session.expired`, `…async_payment_failed`                   | Cancelled (stock restored by the Orders hook) if still New, unpaid, card, and this is its latest session                     |
+| `charge.refunded`                                                     | Full refund → payment Refunded; partial → private note                                                                       |
+| anything else                                                         | Ignored (200)                                                                                                                |
+
+The numeric order ID locates a candidate. Only a Stripe order with the same
+saved session ID and test/live mode can change. For an early refund, the
+charge metadata locates the order and the saved session must confirm the
+PaymentIntent before the refund is applied. See [Stripe event ordering](https://docs.stripe.com/webhooks#event-ordering).
+
+Payment writes use short SQLite transactions (`stripe/transaction.ts`).
+The transaction includes the fresh order read, the status change, history
+and any inventory adjustment. A failed cancellation rolls all of them back.
+Each request sets the actor to Stripe. A local queue avoids competing for
+SQLite's write lock on the same event loop. Network calls stay outside the
+transaction. Other store writes keep the default adapter behavior.
+
+**Webhook route**: reads the raw body (`request.text()`, needed for the
+signature), `stripe.webhooks.constructEvent()` with
+`STRIPE_WEBHOOKS_SIGNING_SECRET`, then `handleStripeEvent()`. 400 for a bad
+signature, 503 when not configured, 500 if handling throws (Stripe retries).
+The route is outside Payload's `/api/[...slug]` catch-all; Next.js matches
+the more specific path first. `STRIPE_WEBHOOK_EVENTS` lists the handled
+events; `npm run stripe:listen` passes the same list to the Stripe CLI (a
+test keeps them in step).
+
+**Why not the plugin's Stripe adapter**: it creates a PaymentIntent for the
+cart subtotal and records `transactions`; our orders add a delivery fee and
+already exist before payment. Stripe is the payment record, and the order
+keeps the ids to find it.
 
 ## Access control: who can see what
 
@@ -205,7 +283,7 @@ only (field access).
 | Delivery options                  | Everyone: **active only**. Admins: all                            | Admins                                                                                                                |
 | Checkout settings                 | Everyone (the checkout needs them)                                | Admins                                                                                                                |
 | Addresses                         | Admins, or the owning customer                                    | Logged-in users create; owners edit                                                                                   |
-| Transactions                      | Admins                                                            | Admins (the payment adapter, Phase 3)                                                                                 |
+| Transactions                      | Admins                                                            | Admins (unused: Stripe is the payment record)                                                                         |
 
 The first account created on an empty database automatically becomes an admin
 (`ensureFirstUserIsAdmin` in `Users.ts`), so the "Create first user" screen
@@ -264,17 +342,19 @@ Files live in `media/` locally (git-ignored). For hosting, a storage adapter
 
 ## Testing
 
-| Suite                                                 | Tool       | Database               | What it covers                                                                |
-| ----------------------------------------------------- | ---------- | ---------------------- | ----------------------------------------------------------------------------- |
-| `tests/int/catalog.int.spec.ts`                       | Vitest     | none                   | Price formatting, sort/page parsing, stock, sale, WhatsApp links, image sizes |
-| `tests/int/access.int.spec.ts`                        | Vitest     | `online-store.test.db` | Roles, first-user admin, draft visibility, who can edit what                  |
-| `tests/int/storefront-queries.int.spec.ts`            | Vitest     | `online-store.test.db` | The visibility rule, sorting, pagination, featured fallback, search           |
-| `tests/int/cart.int.spec.ts`                          | Vitest     | none                   | Cart cookie format and edits, bag pricing and stock notes                     |
-| `tests/int/checkout-rules.int.spec.ts`                | Vitest     | none                   | Delivery eligibility, fees, ZIP areas, checkout form validation, US helpers   |
-| `tests/int/orders.int.spec.ts`                        | Vitest     | `online-store.test.db` | `placeOrder()`: prices, numbering, idempotency, delivery rules, stock, cancel |
-| `tests/int/order-admin.int.spec.ts`                   | Vitest     | `online-store.test.db` | What admins can change on an order, locked fields, who can read orders        |
-| `tests/e2e/frontend.e2e.spec.ts`, `admin.e2e.spec.ts` | Playwright | your `online-store.db` | Smoke tests of the store and admin in a real browser                          |
-| `tests/e2e/checkout.e2e.spec.ts`                      | Playwright | your `online-store.db` | Product → bag → checkout → order page → admin status change                   |
+| Suite                                                 | Tool       | Database               | What it covers                                                                 |
+| ----------------------------------------------------- | ---------- | ---------------------- | ------------------------------------------------------------------------------ |
+| `tests/int/catalog.int.spec.ts`                       | Vitest     | none                   | Price formatting, sort/page parsing, stock, sale, WhatsApp links, image sizes  |
+| `tests/int/access.int.spec.ts`                        | Vitest     | `online-store.test.db` | Roles, first-user admin, draft visibility, who can edit what                   |
+| `tests/int/storefront-queries.int.spec.ts`            | Vitest     | `online-store.test.db` | The visibility rule, sorting, pagination, featured fallback, search            |
+| `tests/int/cart.int.spec.ts`                          | Vitest     | none                   | Cart cookie format and edits, bag pricing and stock notes                      |
+| `tests/int/checkout-rules.int.spec.ts`                | Vitest     | none                   | Delivery eligibility, fees, ZIP areas, checkout form validation, US helpers    |
+| `tests/int/orders.int.spec.ts`                        | Vitest     | `online-store.test.db` | `placeOrder()`: prices, numbering, idempotency, delivery rules, stock, cancel  |
+| `tests/int/order-admin.int.spec.ts`                   | Vitest     | `online-store.test.db` | What admins can change on an order, locked fields, who can read orders         |
+| `tests/e2e/frontend.e2e.spec.ts`, `admin.e2e.spec.ts` | Playwright | your `online-store.db` | Smoke tests of the store and admin in a real browser                           |
+| `tests/int/stripe.int.spec.ts`                        | Vitest     | `online-store.test.db` | Stripe keys, sessions, card checkout, webhook, refunds (against a fake Stripe) |
+| `tests/e2e/checkout.e2e.spec.ts`                      | Playwright | your `online-store.db` | Product → bag → checkout → order page → admin status change                    |
+| `tests/e2e/card-payment.e2e.spec.ts`                  | Playwright | your `online-store.db` | Card choice at checkout, card order when Stripe fails (needs a Stripe key)     |
 
 Integration tests set `DATABASE_URL` to a separate file in `vitest.config.mts`
 and delete it before each run (`tests/globalSetup.ts`), so they can never touch
