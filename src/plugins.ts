@@ -19,6 +19,38 @@ const hiddenUntilLaterPhase: CollectionOverride = ({ defaultCollection }) => ({
   admin: { ...defaultCollection.admin, hidden: true },
 })
 
+/**
+ * Hide an UNUSED plugin collection and close its API to everyone but admins.
+ *
+ * SECURITY. The store never uses the plugin's `carts` (the bag is a cookie,
+ * src/lib/cart) or `addresses` (guest checkout copies the address into the
+ * order). But the collections still exist (see the note below), and the
+ * plugin's default rules leave them writable from the outside:
+ *
+ *   carts      create: anyone, even logged out (`allowGuestCarts` defaults to
+ *              true), so `POST /api/carts` let a script fill the database
+ *              with junk rows. The cart's computed `subtotal` also revealed
+ *              the price of unpublished (draft) products.
+ *   addresses  create: any logged-in user.
+ *
+ * Admin-only for every operation removes that surface. The plugin's own cart
+ * endpoints (/api/carts/:id/add-item, ...) run with `overrideAccess: false`,
+ * so they are closed by the same rules. If customer accounts or plugin carts
+ * are ever used, replace this with rules that fit that feature.
+ * Tests: tests/int/checkout-security.int.spec.ts ("unused plugin collections").
+ */
+const lockedUnused: CollectionOverride = ({ defaultCollection }) => ({
+  ...defaultCollection,
+  admin: { ...defaultCollection.admin, hidden: true },
+  access: {
+    ...defaultCollection.access,
+    create: isAdmin,
+    read: isAdmin,
+    update: isAdmin,
+    delete: isAdmin,
+  },
+})
+
 export const plugins: Plugin[] = [
   /**
    * Official ecommerce plugin: https://payloadcms.com/docs/ecommerce/overview
@@ -36,9 +68,10 @@ export const plugins: Plugin[] = [
    *                 which the plugin copies into each order's
    *                 `shippingAddress`. The collection itself stores saved
    *                 addresses for customer accounts, which guest checkout
-   *                 doesn't have, so it stays hidden.
+   *                 doesn't have, so it stays hidden and admin-only.
    *   carts         Not used: the cart lives in a cookie (src/lib/cart), so
-   *                 browsing never writes to the database. Hidden.
+   *                 browsing never writes to the database. Hidden,
+   *                 guest carts off, admin-only API (`lockedUnused`).
    *   payments,     Not used. Phase 3 card payments go through our own
    *   transactions  Stripe Checkout code (src/lib/payments/stripe) instead
    *                 of the plugin's Stripe adapter, because the adapter
@@ -51,7 +84,8 @@ export const plugins: Plugin[] = [
    * Carts, addresses and transactions can't be switched off: the plugin's
    * type generator always references them (setting them to `false` makes
    * `payload generate:types` fail with a missing $ref). So they exist in the
-   * database but are hidden from the admin menu.
+   * database but are hidden from the admin menu (and carts/addresses are
+   * closed to non-admins: see `lockedUnused`).
    */
   ecommercePlugin({
     access: {
@@ -70,13 +104,14 @@ export const plugins: Plugin[] = [
       variants: false,
     },
     inventory: true,
-    carts: { cartsCollectionOverride: hiddenUntilLaterPhase },
+    // Guest carts off + admin-only access: see `lockedUnused` above.
+    carts: { allowGuestCarts: false, cartsCollectionOverride: lockedUnused },
     orders: { ordersCollectionOverride: OrdersCollection },
     addresses: {
       // US-only address fields, used in orders' shippingAddress.
       addressFields: usAddressFields,
       supportedCountries: [{ label: 'United States', value: 'US' }],
-      addressesCollectionOverride: hiddenUntilLaterPhase,
+      addressesCollectionOverride: lockedUnused,
     },
     transactions: { transactionsCollectionOverride: hiddenUntilLaterPhase },
   }),
