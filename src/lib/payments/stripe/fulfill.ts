@@ -18,6 +18,7 @@ import type { Payload, PayloadRequest } from 'payload'
 import type Stripe from 'stripe'
 
 import type { Order } from '@/payload-types'
+import { notifyOrderPaid } from '@/lib/email/notifications'
 import { formatPrice } from '@/lib/money'
 
 import { getStripe } from './client'
@@ -83,7 +84,7 @@ export async function fulfillCheckoutSession(
   session: Stripe.Checkout.Session,
 ): Promise<StripeOutcome> {
   if (session.payment_status !== 'paid') return 'not_paid'
-  return withSessionOrder(payload, session, async (order, req) => {
+  const outcome = await withSessionOrder(payload, session, async (order, req) => {
     if (order.paymentStatus === 'paid') return 'already_paid'
     if (order.paymentStatus === 'refunded') return 'ignored'
 
@@ -127,6 +128,12 @@ export async function fulfillCheckoutSession(
     })
     return 'paid'
   })
+  // Emails only after the transaction has committed (the Orders hook skips
+  // writes made inside it). Once per order: only one caller ever sees 'paid'.
+  if (outcome === 'paid') {
+    await notifyOrderPaid(payload, Number(session.metadata?.orderId ?? session.client_reference_id))
+  }
+  return outcome
 }
 
 /**
