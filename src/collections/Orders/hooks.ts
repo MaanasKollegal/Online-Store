@@ -7,17 +7,20 @@
  *
  *   - every order gets a human-friendly number and a secret link token;
  *   - status changes are recorded in the order's history;
- *   - cancelling or refunding an order puts its items back in stock (once).
+ *   - cancelling or refunding an order puts its items back in stock (once);
+ *   - the customer (and the owner) get the emails a change calls for.
  *
  * Docs: https://payloadcms.com/docs/hooks/collections
  */
 import type {
+  CollectionAfterChangeHook,
   CollectionBeforeChangeHook,
   CollectionBeforeValidateHook,
   PayloadRequest,
 } from 'payload'
 
 import type { Order } from '@/payload-types'
+import { queueOrderEmails } from '@/lib/email/notifications'
 import { generateAccessToken } from '@/lib/orders/token'
 import { orderStatusInfo, paymentStatusInfo, releasesStock } from '@/lib/orders/status'
 
@@ -166,3 +169,35 @@ export const releaseStockOnCancel: CollectionBeforeChangeHook<Order> = async ({
   data.stockReserved = false
   return data
 }
+
+/**
+ * Queue the order emails a change calls for (src/lib/email/notifications.ts
+ * decides which). Not awaited: the checkout and admin saves don't wait for
+ * the mail server.
+ *
+ * Skipped for writes inside a database transaction (the Stripe payment code):
+ * the change could still be rolled back, so that code calls notifyOrderPaid()
+ * itself after committing.
+ */
+export const sendOrderEmails: CollectionAfterChangeHook<Order> = ({
+  doc,
+  previousDoc,
+  operation,
+  req,
+}) => {
+  if (inTransaction(req)) return doc
+  void queueOrderEmails(req.payload, operation === 'create' ? null : previousDoc, doc)
+  return doc
+}
+
+/**
+ * Whether this write runs inside a real database transaction. Payload sets
+ * `req.transactionID` to a Promise while it tries to start one, and when the
+ * adapter has transactions off (this store, outside the payment code) that
+ * resolved Promise stays there, so "truthy" is not enough. A real transaction
+ * has a string or number id. (Checked with typeof rather than
+ * `instanceof Promise`, which fails for Promises from another realm, as in
+ * the test runner.)
+ */
+const inTransaction = (req: PayloadRequest): boolean =>
+  typeof req.transactionID === 'string' || typeof req.transactionID === 'number'

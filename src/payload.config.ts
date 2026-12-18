@@ -17,6 +17,7 @@ import { fileURLToPath } from 'url'
 import { Categories } from './collections/Categories'
 import { DeliveryMethods } from './collections/DeliveryMethods'
 import { Media } from './collections/Media'
+import { OrderEmails } from './collections/OrderEmails'
 import { Users } from './collections/Users'
 import { CheckoutSettings } from './globals/CheckoutSettings'
 import { SiteSettings } from './globals/SiteSettings'
@@ -43,7 +44,7 @@ export default buildConfig({
   // Collections = database tables with admin screens and APIs.
   // `products` and `orders` are not listed here: the ecommerce plugin adds
   // them (src/plugins.ts), with our overrides.
-  collections: [Categories, Media, Users, DeliveryMethods],
+  collections: [Categories, Media, Users, DeliveryMethods, OrderEmails],
 
   // Globals = single documents (settings).
   globals: [SiteSettings, CheckoutSettings],

@@ -12,7 +12,12 @@ import {
   PAYMENT_STATUSES,
 } from '@/lib/orders/status'
 
-import { assignOrderIdentifiers, recordStatusHistory, releaseStockOnCancel } from './hooks'
+import {
+  assignOrderIdentifiers,
+  recordStatusHistory,
+  releaseStockOnCancel,
+  sendOrderEmails,
+} from './hooks'
 
 const currenciesConfig = { defaultCurrency: 'USD', supportedCurrencies: [USD] }
 
@@ -339,6 +344,28 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
             },
           ],
         },
+        {
+          label: 'Emails',
+          fields: [
+            {
+              // Virtual: lists the Email log entries that point at this order
+              // (src/collections/OrderEmails.ts). Nothing is stored on the order.
+              name: 'emails',
+              label: 'Emails about this order',
+              type: 'join',
+              collection: 'order-emails',
+              on: 'order',
+              defaultSort: '-createdAt',
+              defaultLimit: 20,
+              admin: {
+                defaultColumns: ['createdAt', 'kind', 'result', 'to', 'detail'],
+                allowCreate: false,
+                description:
+                  'Sent automatically when the order is placed, paid, ready, shipped or cancelled. See docs/EMAIL.md.',
+              },
+            },
+          ],
+        },
       ],
     }
   })
@@ -378,6 +405,7 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
         releaseStockOnCancel,
         recordStatusHistory,
       ],
+      afterChange: [...(defaultCollection.hooks?.afterChange ?? []), sendOrderEmails],
     },
     fields: [
       // Sidebar, top: the number customers quote.
