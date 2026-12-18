@@ -42,8 +42,22 @@ describe('parsePage', () => {
     expect(parsePage('3')).toBe(3)
   })
 
-  it.each([undefined, '', '0', '-2', '1.5', 'abc', 'Infinity'])('turns %j into page 1', (value) => {
+  it.each([
+    undefined,
+    '',
+    '0',
+    '-2',
+    '1.5',
+    'abc',
+    'Infinity',
+    '1e22',
+    String(Number.MAX_SAFE_INTEGER),
+  ])('turns %j into page 1', (value) => {
     expect(parsePage(value)).toBe(1)
+  })
+
+  it('ignores repeated page parameters', () => {
+    expect(parsePage(['3', '4'])).toBe(1)
   })
 })
 

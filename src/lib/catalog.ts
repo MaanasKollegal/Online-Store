@@ -30,8 +30,11 @@ export const parseSort = (value: unknown): SortKey =>
 
 /** Parse ?page= into a positive integer (defaults to 1). */
 export const parsePage = (value: unknown): number => {
+  if (typeof value !== 'string' && typeof value !== 'number') return 1
   const page = Number(value)
-  return Number.isInteger(page) && page > 0 ? page : 1
+  return Number.isInteger(page) && page > 0 && Number.isSafeInteger(page * PRODUCTS_PER_PAGE)
+    ? page
+    : 1
 }
 
 export const LOW_STOCK_THRESHOLD = 3

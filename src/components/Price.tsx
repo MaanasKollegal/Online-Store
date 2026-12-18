@@ -16,7 +16,7 @@ export function Price({ product, size = 'md', className }: Props) {
   return (
     <p
       className={cn(
-        'flex items-baseline gap-2.5 font-semibold',
+        'flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 font-semibold',
         size === 'lg' && 'text-2xl',
         className,
       )}

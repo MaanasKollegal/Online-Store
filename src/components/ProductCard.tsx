@@ -18,8 +18,11 @@ export function ProductCard({ product }: { product: Product }) {
   const soldOut = stockStatus(product) === 'out'
 
   return (
-    <article className="group overflow-hidden rounded-[10px] bg-surface shadow-card">
-      <Link href={`/products/${product.slug}`} className="block h-full no-underline">
+    <article className="group rounded-[10px] bg-surface shadow-card [overflow-wrap:anywhere]">
+      <Link
+        href={`/products/${product.slug}`}
+        className="block h-full overflow-hidden rounded-[inherit] no-underline"
+      >
         <div className="relative aspect-[4/5] overflow-hidden bg-placeholder">
           {image ? (
             <Image
