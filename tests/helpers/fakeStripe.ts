@@ -51,10 +51,13 @@ export type FakeStripe = {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
+// Orders survive between tests, so their session and PaymentIntent IDs must
+// stay unique even when the in-memory Stripe client is replaced.
+let counter = 0
+
 export function createFakeStripe(): FakeStripe {
   const sessions = new Map<string, FakeSession>()
   const requests: FakeStripe['requests'] = []
-  let counter = 0
   let failNext = false
 
   const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {

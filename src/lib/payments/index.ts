@@ -12,7 +12,7 @@
 import type { Payload } from 'payload'
 
 import type { Order } from '@/payload-types'
-import type { PaymentMethodValue } from '@/lib/orders/status'
+import { releasesStock, type PaymentMethodValue } from '@/lib/orders/status'
 
 import { manualPayment } from './manual'
 import { stripePayment } from './stripe'
@@ -34,7 +34,7 @@ export async function startPaymentFor(
   order: Order,
   serverUrl: string = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
 ): Promise<PaymentStart> {
-  if (order.paymentStatus !== 'unpaid' || order.status === 'cancelled') return { kind: 'none' }
+  if (order.paymentStatus !== 'unpaid' || releasesStock(order.status)) return { kind: 'none' }
   try {
     return await getPaymentProvider(order.paymentMethod).startPayment({
       order,

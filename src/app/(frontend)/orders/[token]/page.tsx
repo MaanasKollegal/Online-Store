@@ -75,7 +75,9 @@ export default async function OrderPage({ params, searchParams }: Props) {
       payload.logger.error({ err: error, msg: `Could not confirm Stripe session ${sessionId}` })
       return null
     })
-    if (outcome === 'paid') order = (await readOrderAgain(token)) ?? order
+    // The webhook may have finished between our first read and Stripe's reply.
+    if (outcome === 'paid' || outcome === 'already_paid')
+      order = (await readOrderAgain(token)) ?? order
   }
 
   const status = orderStatusInfo(order.status)
@@ -179,7 +181,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
             <form action={payNow} className="mt-3">
               <input type="hidden" name="token" value={token} />
               <p className="mb-3 text-sm">
-                Your card hasn&apos;t been charged.
+                We haven&apos;t confirmed your payment yet.
                 {autoCancels &&
                   ` If you don't pay within about ${CHECKOUT_SESSION_MINUTES} minutes of opening the payment page, the order is cancelled automatically.`}
               </p>

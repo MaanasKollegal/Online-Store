@@ -20,9 +20,14 @@
  *
  * No card details ever touch this server: Stripe's page collects them.
  */
-import type { PaymentProvider } from '../types'
+import { createHash } from 'node:crypto'
+
+import { releasesStock } from '@/lib/orders/status'
+import type { PaymentProvider, PaymentStart } from '../types'
 import { getStripe } from './client'
+import { fulfillCheckoutSession } from './fulfill'
 import { checkoutSessionParams } from './session'
+import { paymentTransaction } from './transaction'
 
 export const stripePayment: PaymentProvider = {
   id: 'stripe',
@@ -31,31 +36,58 @@ export const stripePayment: PaymentProvider = {
   async startPayment({ order, payload, confirmationUrl }) {
     const stripe = getStripe()
 
-    // A session for this order that is still open (double-clicked "Place
-    // order", browser back button, "Pay now" again): send the customer back
-    // to it instead of opening a second one.
-    if (order.stripeCheckoutSessionId) {
-      const existing = await stripe.checkout.sessions
-        .retrieve(order.stripeCheckoutSessionId)
-        .catch(() => null)
-      if (existing?.status === 'open' && existing.url)
-        return { kind: 'redirect', url: existing.url }
-      // Already paid: the order page confirms it (fulfill.ts) when it loads.
-      if (existing?.status === 'complete') return { kind: 'none' }
+    // An unavailable session might already be paid. Only a confirmed expiry
+    // permits replacement. The caller turns lookup failures into a safe retry.
+    const resume = async (id: string): Promise<PaymentStart | null> => {
+      const existing = await stripe.checkout.sessions.retrieve(id)
+      if (existing.status === 'open' && existing.url) return { kind: 'redirect', url: existing.url }
+      if (existing.status === 'complete') {
+        await fulfillCheckoutSession(payload, existing)
+        return { kind: 'none' }
+      }
+      if (existing.status === 'expired') return null
+      throw new Error(`Cannot resume Stripe session ${id}`)
     }
 
-    const session = await stripe.checkout.sessions.create(
-      checkoutSessionParams(order, { confirmationUrl }),
-    )
+    const previous = order.stripeCheckoutSessionId
+    if (previous) {
+      const result = await resume(previous)
+      if (result) return result
+    }
+
+    // Stripe requires identical parameters for a replay. Share an expiry
+    // within the minute and hash the request so the key contains no private URL.
+    const now = new Date(Math.floor(Date.now() / 60_000) * 60_000)
+    const params = checkoutSessionParams(order, { confirmationUrl }, now)
+    const idempotencyKey = createHash('sha256')
+      .update(JSON.stringify([previous, params]))
+      .digest('hex')
+    const session = await stripe.checkout.sessions.create(params, { idempotencyKey })
     if (!session.url) throw new Error(`Stripe returned no URL for session ${session.id}`)
 
-    await payload.update({
-      collection: 'orders',
-      id: order.id,
-      data: { stripeCheckoutSessionId: session.id, stripeLivemode: session.livemode },
-      depth: 0,
-      context: { actor: 'Stripe' },
+    // Two requests can cross a minute boundary or race an expiry webhook.
+    // Publish only the URL that won the database race, while still payable.
+    const current = await paymentTransaction(payload, async (req) => {
+      const fresh = await payload.findByID({ collection: 'orders', id: order.id, depth: 0, req })
+      if (
+        fresh.paymentMethod !== 'stripe' ||
+        fresh.paymentStatus !== 'unpaid' ||
+        releasesStock(fresh.status)
+      )
+        return null
+      if (fresh.stripeCheckoutSessionId && fresh.stripeCheckoutSessionId !== previous)
+        return fresh.stripeCheckoutSessionId
+      await payload.update({
+        collection: 'orders',
+        id: order.id,
+        data: { stripeCheckoutSessionId: session.id, stripeLivemode: session.livemode },
+        depth: 0,
+        req,
+      })
+      return session.id
     })
+    if (!current) return { kind: 'none' }
+    if (current !== session.id) return (await resume(current)) ?? { kind: 'none' }
     return { kind: 'redirect', url: session.url }
   },
 }

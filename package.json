@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@payloadcms/db-sqlite": "3.96.0",
+    "@payloadcms/drizzle": "3.96.0",
     "@payloadcms/next": "3.96.0",
     "@payloadcms/plugin-ecommerce": "^3.96.0",
     "@payloadcms/richtext-lexical": "3.96.0",

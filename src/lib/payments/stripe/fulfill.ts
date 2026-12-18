@@ -14,13 +14,15 @@
  * looks at the order first and only changes what still needs changing.
  * Changes are credited to "Stripe" in the order's history.
  */
-import type { Payload } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
 import type Stripe from 'stripe'
 
 import type { Order } from '@/payload-types'
 import { formatPrice } from '@/lib/money'
 
 import { getStripe } from './client'
+import { stripeStatus } from './config'
+import { paymentTransaction } from './transaction'
 
 export type StripeOutcome =
   | 'paid' // order marked paid
@@ -33,8 +35,6 @@ export type StripeOutcome =
   | 'no_order'
   | 'ignored'
 
-const asStripe = { actor: 'Stripe' }
-
 /** Add a dated line to the order's private notes. */
 const withNote = (order: Order, text: string): string => {
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ')
@@ -44,14 +44,33 @@ const withNote = (order: Order, text: string): string => {
 const idOf = (value: string | { id: string } | null | undefined): string | null =>
   typeof value === 'string' ? value : (value?.id ?? null)
 
-/** The order a Checkout Session was created for (from its metadata). */
-async function orderForSession(
+/** Metadata locates a candidate. Only the saved session can change the order. */
+async function withSessionOrder(
   payload: Payload,
   session: Stripe.Checkout.Session,
-): Promise<Order | null> {
+  apply: (order: Order, req: PayloadRequest) => Promise<StripeOutcome>,
+): Promise<StripeOutcome> {
   const id = session.metadata?.orderId ?? session.client_reference_id
-  if (!id || !/^\d+$/.test(id)) return null
-  return payload.findByID({ collection: 'orders', id: Number(id), depth: 0 }).catch(() => null)
+  if (!id || !/^\d+$/.test(id)) return 'no_order'
+  return paymentTransaction<StripeOutcome>(payload, async (req) => {
+    // A missing order is harmless. A database error must reach the route
+    // so Stripe receives a 500 and can retry the event.
+    const order = await payload.findByID({
+      collection: 'orders',
+      id: Number(id),
+      depth: 0,
+      disableErrors: true,
+      req,
+    })
+    if (!order) return 'no_order'
+    if (
+      order.paymentMethod !== 'stripe' ||
+      order.stripeCheckoutSessionId !== session.id ||
+      order.stripeLivemode !== session.livemode
+    )
+      return 'ignored'
+    return apply(order, req)
+  })
 }
 
 /**
@@ -63,54 +82,51 @@ export async function fulfillCheckoutSession(
   payload: Payload,
   session: Stripe.Checkout.Session,
 ): Promise<StripeOutcome> {
-  const order = await orderForSession(payload, session)
-  if (!order) return 'no_order'
-  if (session.payment_status === 'unpaid') return 'not_paid'
-  if (order.paymentStatus === 'paid') return 'already_paid'
-  if (order.paymentStatus === 'refunded') return 'ignored'
+  if (session.payment_status !== 'paid') return 'not_paid'
+  return withSessionOrder(payload, session, async (order, req) => {
+    if (order.paymentStatus === 'paid') return 'already_paid'
+    if (order.paymentStatus === 'refunded') return 'ignored'
 
-  if (session.amount_total !== order.amount || session.currency !== 'usd') {
-    payload.logger.error(
-      `Stripe session ${session.id} charged ${session.amount_total} ${session.currency} for order #${order.orderNumber} (total ${order.amount} usd). Not marking it paid.`,
-    )
+    if (session.amount_total !== order.amount || session.currency !== 'usd') {
+      payload.logger.error(
+        `Stripe session ${session.id} charged ${session.amount_total} ${session.currency} for order #${order.orderNumber} (total ${order.amount} usd). Not marking it paid.`,
+      )
+      const note = `Card payment of ${formatPrice(session.amount_total ?? 0)} (${session.currency?.toUpperCase()}) doesn't match the order total ${formatPrice(order.amount ?? 0)}. Check it in Stripe before marking the order paid.`
+      if (order.internalNotes?.includes(note)) return 'amount_mismatch'
+      await payload.update({
+        collection: 'orders',
+        id: order.id,
+        data: { internalNotes: withNote(order, note) },
+        depth: 0,
+        req,
+      })
+      return 'amount_mismatch'
+    }
+
     await payload.update({
       collection: 'orders',
       id: order.id,
       data: {
-        internalNotes: withNote(
-          order,
-          `Card payment of ${formatPrice(session.amount_total ?? 0)} (${session.currency?.toUpperCase()}) doesn't match the order total ${formatPrice(order.amount ?? 0)}. Check it in Stripe before marking the order paid.`,
-        ),
+        paymentStatus: 'paid',
+        paymentMethod: 'stripe',
+        stripeCheckoutSessionId: session.id,
+        stripePaymentIntentId: idOf(session.payment_intent),
+        stripeLivemode: session.livemode,
+        // Paid after the order was already cancelled (e.g. the payment page
+        // expired a moment before the payment went through): keep it
+        // cancelled and tell the owner, who can refund or re-open it.
+        ...(order.status === 'cancelled' && {
+          internalNotes: withNote(
+            order,
+            'Paid by card after this order was cancelled. Refund it in Stripe, or re-open the order (check stock first: cancelling put the items back).',
+          ),
+        }),
       },
       depth: 0,
-      context: asStripe,
+      req,
     })
-    return 'amount_mismatch'
-  }
-
-  await payload.update({
-    collection: 'orders',
-    id: order.id,
-    data: {
-      paymentStatus: 'paid',
-      paymentMethod: 'stripe',
-      stripeCheckoutSessionId: session.id,
-      stripePaymentIntentId: idOf(session.payment_intent),
-      stripeLivemode: session.livemode,
-      // Paid after the order was already cancelled (e.g. the payment page
-      // expired a moment before the payment went through): keep it
-      // cancelled and tell the owner, who can refund or re-open it.
-      ...(order.status === 'cancelled' && {
-        internalNotes: withNote(
-          order,
-          'Paid by card after this order was cancelled. Refund it in Stripe, or re-open the order (check stock first: cancelling put the items back).',
-        ),
-      }),
-    },
-    depth: 0,
-    context: asStripe,
+    return 'paid'
   })
-  return 'paid'
 }
 
 /**
@@ -126,23 +142,19 @@ export async function cancelUnpaidCheckout(
   session: Stripe.Checkout.Session,
   reason: string,
 ): Promise<StripeOutcome> {
-  const order = await orderForSession(payload, session)
-  if (!order) return 'no_order'
-  const stillWaiting =
-    order.paymentMethod === 'stripe' &&
-    order.paymentStatus === 'unpaid' &&
-    order.status === 'pending' &&
-    (!order.stripeCheckoutSessionId || order.stripeCheckoutSessionId === session.id)
-  if (!stillWaiting) return 'ignored'
+  return withSessionOrder(payload, session, async (order, req) => {
+    const stillWaiting = order.paymentStatus === 'unpaid' && order.status === 'pending'
+    if (!stillWaiting) return 'ignored'
 
-  await payload.update({
-    collection: 'orders',
-    id: order.id,
-    data: { status: 'cancelled', internalNotes: withNote(order, reason) },
-    depth: 0,
-    context: asStripe,
+    await payload.update({
+      collection: 'orders',
+      id: order.id,
+      data: { status: 'cancelled', internalNotes: withNote(order, reason) },
+      depth: 0,
+      req,
+    })
+    return 'cancelled'
   })
-  return 'cancelled'
 }
 
 /**
@@ -163,33 +175,54 @@ export async function recordRefund(
     depth: 0,
     pagination: false,
   })
-  const order = docs[0]
-  if (!order) return 'no_order'
+  // Stripe can deliver the refund before checkout.session.completed. The
+  // PaymentIntent metadata is copied to the Charge. Verify its identity
+  // against our saved session before using that hint to reconcile payment.
+  let orderId = docs[0]?.id
+  if (!orderId) {
+    const hint = charge.metadata?.orderId
+    if (!hint || !/^\d+$/.test(hint)) return 'no_order'
+    const candidate = await payload.findByID({
+      collection: 'orders',
+      id: Number(hint),
+      depth: 0,
+      disableErrors: true,
+    })
+    if (candidate?.paymentMethod !== 'stripe' || !candidate.stripeCheckoutSessionId)
+      return 'no_order'
+    const session = await getStripe().checkout.sessions.retrieve(candidate.stripeCheckoutSessionId)
+    if (idOf(session.payment_intent) !== paymentIntent || session.metadata?.orderId !== hint)
+      return 'ignored'
+    await fulfillCheckoutSession(payload, session)
+    orderId = candidate.id
+  }
 
-  if (charge.refunded) {
-    if (order.paymentStatus === 'refunded') return 'ignored'
+  return paymentTransaction<StripeOutcome>(payload, async (req) => {
+    const order = await payload.findByID({ collection: 'orders', id: orderId, depth: 0, req })
+    if (order.stripePaymentIntentId !== paymentIntent || order.paymentStatus === 'refunded')
+      return 'ignored'
+    if (charge.refunded) {
+      await payload.update({
+        collection: 'orders',
+        id: order.id,
+        data: { paymentStatus: 'refunded' },
+        depth: 0,
+        req,
+      })
+      return 'refunded'
+    }
+    // amount_refunded is cumulative for this charge, including on redelivery.
+    const note = `Partly refunded in Stripe: ${formatPrice(charge.amount_refunded)} of ${formatPrice(charge.amount)}. (${charge.id})`
+    if (order.internalNotes?.includes(note)) return 'ignored'
     await payload.update({
       collection: 'orders',
       id: order.id,
-      data: { paymentStatus: 'refunded' },
+      data: { internalNotes: withNote(order, note) },
       depth: 0,
-      context: asStripe,
+      req,
     })
-    return 'refunded'
-  }
-  await payload.update({
-    collection: 'orders',
-    id: order.id,
-    data: {
-      internalNotes: withNote(
-        order,
-        `Partly refunded in Stripe: ${formatPrice(charge.amount_refunded)} of ${formatPrice(charge.amount)}.`,
-      ),
-    },
-    depth: 0,
-    context: asStripe,
+    return 'noted'
   })
-  return 'noted'
 }
 
 /**
@@ -211,6 +244,8 @@ export async function handleStripeEvent(
   payload: Payload,
   event: Stripe.Event,
 ): Promise<StripeOutcome> {
+  const status = stripeStatus()
+  if (!status.ready || event.livemode !== (status.mode === 'live')) return 'ignored'
   switch (event.type) {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded':
@@ -249,7 +284,7 @@ export async function confirmReturnFromStripe(
   sessionId: string,
 ): Promise<StripeOutcome> {
   if (order.paymentMethod !== 'stripe' || order.paymentStatus !== 'unpaid') return 'ignored'
-  if (!SESSION_ID.test(sessionId)) return 'ignored'
+  if (sessionId !== order.stripeCheckoutSessionId || !SESSION_ID.test(sessionId)) return 'ignored'
   const session = await getStripe().checkout.sessions.retrieve(sessionId)
   if (session.metadata?.orderId !== String(order.id)) return 'ignored'
   return fulfillCheckoutSession(payload, session)

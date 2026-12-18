@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 
 import config from '@payload-config'
 import { getPayload, type Payload } from 'payload'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeliveryMethod, Order, Product } from '@/payload-types'
 import { POST as webhook } from '@/app/api/stripe/webhook/route'
@@ -115,6 +115,7 @@ describe('Checkout Session parameters', () => {
       now,
     )
     expect(params.mode).toBe('payment')
+    expect(params.allowed_payment_method_types).toEqual(['card'])
     expect(params.line_items?.map((l) => [l.price_data?.product_data?.name, l.quantity])).toEqual([
       ['Chili Crisp', 2],
       ['Linen Dress', 1],
@@ -265,6 +266,46 @@ describe('checkout with a card', () => {
     expect(fake.requests.filter((r) => r.method === 'POST')).toHaveLength(1)
   })
 
+  it('does not replace a possibly payable session when retrieval fails', async () => {
+    const { order, session } = await placeCardOrder()
+    fake.failNext()
+    expect(await startPaymentFor(payload, order)).toMatchObject({ kind: 'failed' })
+    expect(fake.sessions.size).toBe(1)
+    expect((await orderById(order.id)).stripeCheckoutSessionId).toBe(session.id)
+    expect(await startPaymentFor(payload, order)).toEqual({ kind: 'redirect', url: session.url })
+  })
+
+  it('only hands out one URL when two retries see the same expired session', async () => {
+    const { order, session } = await placeCardOrder()
+    fake.expire(session.id)
+    const results = await Promise.all([
+      startPaymentFor(payload, order),
+      startPaymentFor(payload, order),
+    ])
+    const saved = await orderById(order.id)
+    const active = fake.sessions.get(saved.stripeCheckoutSessionId!)!
+    expect(active.status).toBe('open')
+    expect(results).toEqual(Array(2).fill({ kind: 'redirect', url: active.url }))
+  })
+
+  it('confirms a completed payment on Pay now even without the return link or webhook', async () => {
+    const { order, session } = await placeCardOrder()
+    fake.pay(session.id)
+    expect(await startPaymentFor(payload, order)).toEqual({ kind: 'none' })
+    expect((await orderById(order.id)).paymentStatus).toBe('paid')
+    expect(fake.sessions.size).toBe(1)
+  })
+
+  it('never restarts payment on a refunded order with a separate unpaid payment status', async () => {
+    const { order } = await placeCardOrder()
+    const closed = await payload.update({
+      collection: 'orders',
+      id: order.id,
+      data: { status: 'refunded' },
+    })
+    expect(await startPaymentFor(payload, closed)).toEqual({ kind: 'none' })
+  })
+
   it('refuses a card when the shop only takes pay-after-ordering', async () => {
     await payload.updateGlobal({ slug: 'checkout-settings', data: { paymentOptions: 'pay_later' } })
     const result = await placeOrder(payload, {
@@ -360,6 +401,29 @@ describe('Stripe webhook', () => {
     expect((await orderById(order.id)).statusHistory).toHaveLength(updated.statusHistory!.length)
   })
 
+  it('requires the stored session and mode even for a signed payment with matching order metadata', async () => {
+    const { order, session } = await placeCardOrder()
+    const paid = fake.pay(session.id)
+    for (const changes of [{ id: 'cs_test_otherSession123' }, { livemode: true }]) {
+      const event = fake.signedEvent('checkout.session.completed', { ...paid, ...changes })
+      await postWebhook(event.body, event.signature)
+      expect((await orderById(order.id)).paymentStatus).toBe('unpaid')
+    }
+  })
+
+  it('lets Stripe retry a temporary database read failure', async () => {
+    const { order, session } = await placeCardOrder()
+    const event = fake.signedEvent('checkout.session.completed', fake.pay(session.id))
+    const read = vi.spyOn(payload, 'findByID').mockRejectedValueOnce(new Error('database busy'))
+    try {
+      expect((await postWebhook(event.body, event.signature)).status).toBe(500)
+    } finally {
+      read.mockRestore()
+    }
+    expect((await postWebhook(event.body, event.signature)).status).toBe(200)
+    expect((await orderById(order.id)).paymentStatus).toBe('paid')
+  })
+
   it("doesn't mark an order paid when Stripe charged a different amount", async () => {
     const { order, session } = await placeCardOrder()
     const paid = fake.pay(session.id, { amount_total: 1 })
@@ -386,6 +450,39 @@ describe('Stripe webhook', () => {
     expect(await stockOf(product.id)).toBe((stockWhileHeld ?? 0) + 2)
   })
 
+  it('rolls stock back if cancellation fails after its inventory hook', async () => {
+    const { order, session } = await placeCardOrder()
+    const held = await stockOf(product.id)
+    const event = fake.signedEvent('checkout.session.expired', fake.expire(session.id))
+    const update = payload.db.updateOne.bind(payload.db)
+    const write = vi.spyOn(payload.db, 'updateOne').mockImplementation(async (args) => {
+      if (args.collection === 'orders') throw new Error('simulated order write failure')
+      return update(args)
+    })
+    try {
+      expect((await postWebhook(event.body, event.signature)).status).toBe(500)
+      expect(write).toHaveBeenCalledWith(expect.objectContaining({ collection: 'products' }))
+    } finally {
+      write.mockRestore()
+    }
+    expect((await orderById(order.id)).stockReserved).toBe(true)
+    expect(await stockOf(product.id)).toBe(held)
+    expect((await postWebhook(event.body, event.signature)).status).toBe(200)
+    expect(await stockOf(product.id)).toBe((held ?? 0) + 2)
+  })
+
+  it('releases stock once for concurrent deliveries of the same expiry', async () => {
+    const { session } = await placeCardOrder()
+    const held = await stockOf(product.id)
+    const event = fake.signedEvent('checkout.session.expired', fake.expire(session.id))
+    const responses = await Promise.all([
+      postWebhook(event.body, event.signature),
+      postWebhook(event.body, event.signature),
+    ])
+    expect(responses.map((r) => r.status)).toEqual([200, 200])
+    expect(await stockOf(product.id)).toBe((held ?? 0) + 2)
+  })
+
   it('ignores an expired page when a newer one is open for the order', async () => {
     const { order, session: first } = await placeCardOrder()
     fake.expire(first.id)
@@ -398,6 +495,26 @@ describe('Stripe webhook', () => {
       outcome: 'ignored',
     })
     expect((await orderById(order.id)).status).toBe('pending')
+  })
+
+  it('reconciles a refund delivered before the payment confirmation', async () => {
+    const { order, session } = await placeCardOrder()
+    const paid = fake.pay(session.id)
+    const refund = fake.signedEvent('charge.refunded', {
+      id: 'ch_early',
+      object: 'charge',
+      payment_intent: paid.payment_intent,
+      metadata: paid.metadata,
+      amount: order.amount,
+      amount_refunded: order.amount,
+      refunded: true,
+    })
+    expect(await (await postWebhook(refund.body, refund.signature)).json()).toMatchObject({
+      outcome: 'refunded',
+    })
+    const completed = fake.signedEvent('checkout.session.completed', paid)
+    await postWebhook(completed.body, completed.signature)
+    expect((await orderById(order.id)).paymentStatus).toBe('refunded')
   })
 
   it('records refunds made in the Stripe Dashboard', async () => {
@@ -417,6 +534,8 @@ describe('Stripe webhook', () => {
       outcome: 'noted',
     })
     expect((await orderById(order.id)).internalNotes).toContain('Partly refunded')
+    await postWebhook(partial.body, partial.signature)
+    expect((await orderById(order.id)).internalNotes?.match(/Partly refunded/g)).toHaveLength(1)
 
     const full = fake.signedEvent('charge.refunded', {
       ...charge,
@@ -432,6 +551,19 @@ describe('Stripe webhook', () => {
 })
 
 describe('coming back from Stripe', () => {
+  it('applies the webhook and return together as a single payment', async () => {
+    const { order, session } = await placeCardOrder()
+    const paid = fake.pay(session.id)
+    const event = fake.signedEvent('checkout.session.completed', paid)
+    const [response, outcome] = await Promise.all([
+      postWebhook(event.body, event.signature),
+      confirmReturnFromStripe(payload, order, paid.id),
+    ])
+    expect([(await response.json()).outcome, outcome].sort()).toEqual(['already_paid', 'paid'])
+    const updated = await orderById(order.id)
+    expect(updated.statusHistory?.filter((entry) => entry.changedBy === 'Stripe')).toHaveLength(1)
+  })
+
   it('confirms the payment from the return link, but only for its own order', async () => {
     const { order: mine } = await placeCardOrder()
     const { session: theirs } = await placeCardOrder()

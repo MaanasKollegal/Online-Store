@@ -91,6 +91,7 @@ export function checkoutSessionParams(
 
   return {
     mode: 'payment',
+    allowed_payment_method_types: ['card'],
     line_items: lineItems,
     customer_email: order.customerEmail,
     client_reference_id: String(order.id),
