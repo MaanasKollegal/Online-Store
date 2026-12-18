@@ -188,6 +188,15 @@ Stripe can email customers a receipt for each card payment: turn on
 doesn't send these emails from a sandbox. Order confirmation emails from the
 store itself are planned for Phase 4.
 
+## Webhook security
+
+The webhook only acts on events Stripe signed with your
+`STRIPE_WEBHOOKS_SIGNING_SECRET`, sent less than 5 minutes ago, for a card
+order whose saved payment page matches, in the same test/live mode, and for
+exactly the order's total in USD. Requests without a `Stripe-Signature`
+header get `400` before their body is read, and bodies over 1 MB get `413`.
+Details: [SECURITY-CHECKOUT.md](SECURITY-CHECKOUT.md#card-payments-stripe).
+
 ## Going live (later)
 
 Not part of Phase 3. When the store is online (Phase 5):

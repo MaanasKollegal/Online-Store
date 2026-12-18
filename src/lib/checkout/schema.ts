@@ -45,6 +45,62 @@ const optionalText = (max: number) =>
     .optional()
     .transform((value) => (value ? value : undefined))
 
+// -----------------------------------------------------------------------------
+// Text safety (SECURITY)
+// -----------------------------------------------------------------------------
+//
+// The name and address a shopper types are copied into the order emails,
+// which go to whatever email address was typed. Nobody has verified that
+// address. The emails HTML-escape every value (src/lib/email/templates.ts)
+// and their subject lines contain no customer text, so this is not about
+// code or header injection. It's about CONTENT: without these rules a
+// spammer could type "Claim your refund at scam-site.com" as their name or
+// street, and the store would email it to anyone they like. Mail apps turn
+// such text into clickable links.
+//
+// So name and address fields refuse:
+//   - anything that looks like a web address (://, www., or a word followed
+//     by a common top-level domain such as .com);
+//   - control characters (newlines, tabs, NUL...), Unicode direction
+//     overrides (used to disguise text, e.g. "moc.evil" shown as "live.com"),
+//     and < > (no real name or street needs them).
+//
+// The note is only seen by the owner (admin and new-order alert), so links
+// are allowed there; control characters other than line breaks and tabs are
+// removed instead of refused.
+//
+// Same rules in the browser (instant message) and on the server (the check
+// that counts). Tests: tests/int/checkout-security.int.spec.ts.
+
+/** Control characters, Unicode bidirectional overrides/isolates, and < >. */
+const UNSAFE_CHARACTERS = /[<>\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/
+
+/**
+ * Looks like a link or a domain name. The domain list is deliberately short
+ * (the endings spam uses most) so that ordinary abbreviations such as
+ * "St.Louis" or "J.R." never match.
+ */
+const LINK_LIKE =
+  /:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|info|biz|io|xyz|top|site|online|link|click|shop|app|ru|cn)\b/i
+
+export const hasUnsafeCharacters = (value: string): boolean => UNSAFE_CHARACTERS.test(value)
+export const looksLikeLink = (value: string): boolean => LINK_LIKE.test(value)
+
+/** Removes control characters except line breaks and tabs; normalises CRLF to LF. */
+export const stripControlCharacters = (value: string): string =>
+  value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '')
+
+const UNSAFE_MESSAGE = 'Please remove special characters such as < or >.'
+const LINK_MESSAGE = 'Please leave out web addresses here.'
+
+/** Adds the two text-safety rules to a single-line text field. */
+const plainText = <T extends z.ZodType<string | undefined>>(schema: T) =>
+  schema
+    .refine((value) => value === undefined || !hasUnsafeCharacters(value), UNSAFE_MESSAGE)
+    .refine((value) => value === undefined || !looksLikeLink(value), LINK_MESSAGE)
+
 /** The fields every order needs. */
 export const checkoutSchema = z.object({
   email: z
@@ -54,11 +110,9 @@ export const checkoutSchema = z.object({
     .min(1, 'Enter your email address.')
     .max(254, 'That email address is too long.')
     .pipe(z.email('Enter a valid email address, like name@example.com.')),
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Enter your name.')
-    .max(100, 'Keep your name under 100 characters.'),
+  name: plainText(
+    z.string().trim().min(1, 'Enter your name.').max(100, 'Keep your name under 100 characters.'),
+  ),
   phone: optionalText(30).refine(
     (value) => value === undefined || normalizeUSPhone(value) !== null,
     'Enter a 10-digit US phone number, e.g. (415) 555-0123.',
@@ -67,9 +121,9 @@ export const checkoutSchema = z.object({
     .number({ error: 'Choose a delivery option.' })
     .int('Choose a delivery option.')
     .positive('Choose a delivery option.'),
-  addressLine1: optionalText(120),
-  addressLine2: optionalText(120),
-  city: optionalText(60),
+  addressLine1: plainText(optionalText(120)),
+  addressLine2: plainText(optionalText(120)),
+  city: plainText(optionalText(60)),
   state: z
     .enum(US_STATE_CODES, { error: 'Choose a state.' })
     .optional()
@@ -78,7 +132,7 @@ export const checkoutSchema = z.object({
     (value) => value === undefined || isZipCode(value),
     'Enter a 5-digit ZIP code, e.g. 94110.',
   ),
-  note: optionalText(500),
+  note: optionalText(500).transform((value) => (value ? stripControlCharacters(value) : value)),
   /**
    * "stripe" (card) or "manual" (pay after ordering), when the checkout
    * offers a choice. Left out, the server uses the only method offered.

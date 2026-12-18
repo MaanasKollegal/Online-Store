@@ -22,6 +22,10 @@ export default defineConfig({
     env: {
       DATABASE_URL: 'file:./online-store.test.db',
       PAYLOAD_SECRET: 'test-only-secret-not-used-anywhere-else',
+      // The tests place many orders with one email address, which the
+      // checkout limits (src/lib/orders/limits.ts) would refuse. The limits'
+      // own tests (checkout-security.int.spec.ts) turn them back on.
+      CHECKOUT_LIMITS: 'off',
     },
     // All test files share one SQLite file, so run them one at a time.
     fileParallelism: false,
