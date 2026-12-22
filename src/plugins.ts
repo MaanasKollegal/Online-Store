@@ -39,8 +39,13 @@ export const plugins: Plugin[] = [
    *                 doesn't have, so it stays hidden.
    *   carts         Not used: the cart lives in a cookie (src/lib/cart), so
    *                 browsing never writes to the database. Hidden.
-   *   payments,     Phase 3 (Stripe, test mode). Hidden until then.
-   *   transactions
+   *   payments,     Not used. Phase 3 card payments go through our own
+   *   transactions  Stripe Checkout code (src/lib/payments/stripe) instead
+   *                 of the plugin's Stripe adapter, because the adapter
+   *                 charges the cart subtotal and we need to charge the
+   *                 order total (items + delivery fee + tax). Stripe is
+   *                 the record of each charge; the order keeps the
+   *                 Checkout Session and PaymentIntent ids. Hidden.
    *   variants      Later, if products need sizes with separate stock.
    *
    * Carts, addresses and transactions can't be switched off: the plugin's
@@ -68,8 +73,7 @@ export const plugins: Plugin[] = [
     carts: { cartsCollectionOverride: hiddenUntilLaterPhase },
     orders: { ordersCollectionOverride: OrdersCollection },
     addresses: {
-      // US-only address fields, used in orders' shippingAddress (and in
-      // transactions' billing address from Phase 3).
+      // US-only address fields, used in orders' shippingAddress.
       addressFields: usAddressFields,
       supportedCountries: [{ label: 'United States', value: 'US' }],
       addressesCollectionOverride: hiddenUntilLaterPhase,

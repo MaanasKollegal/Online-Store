@@ -43,6 +43,7 @@ import {
 } from 'react'
 
 import { placeOrderAction } from '@/app/(frontend)/checkout/actions'
+import { serializeCart } from '@/lib/cart/cart'
 import {
   CHECKOUT_FIELDS,
   deliveryFieldErrors,
@@ -70,11 +71,16 @@ type Props = {
   subtotal: number
   lines: CheckoutSummaryLine[]
   deliveryOptions: CheckoutDeliveryOption[]
-  /** From Checkout settings: how to pay until card payments arrive. */
+  /** From Checkout settings: how "Pay after ordering" works. */
   paymentInstructions: string
+  /**
+   * Ways to pay on offer, in display order; the first is preselected.
+   * Worked out on the server (Checkout settings + whether Stripe keys exist).
+   */
+  paymentMethods: PaymentChoice[]
 }
 
-const DEFAULT_STATE = 'CA'
+type PaymentChoice = 'stripe' | 'manual'
 
 /**
  * `true` in the browser after hydration, `false` during server rendering.
@@ -95,22 +101,30 @@ export function CheckoutForm({
   lines,
   deliveryOptions,
   paymentInstructions,
+  paymentMethods,
 }: Props) {
   const [state, formAction, pending] = useActionState(placeOrderAction, initialCheckoutState)
   const values = state.values ?? {}
   const isClient = useIsClient()
 
   // ---- Controlled fields (they drive the live delivery rules) ----
-  const [usState, setUsState] = useState<string>(values.state || DEFAULT_STATE)
+  const [usState, setUsState] = useState<string>(values.state ?? '')
   const [zip, setZip] = useState<string>(values.postalCode ?? '')
-
+  const [methodId, setMethodId] = useState<number | null>(() => {
+    if (values.deliveryMethod) return Number(values.deliveryMethod)
+    return deliveryOptions.find((option) => checkEligibility(option, { subtotal }).ok)?.id ?? null
+  })
+  const requested = deliveryOptions.find((option) => option.id === methodId)
   /** Eligibility of every option for the address typed so far. */
   const eligibility = useMemo(() => {
+    // Never disable an option based on an address hidden by pickup.
+    // With no script the server checks the submitted address on every review.
+    const checkAddress = isClient && needsAddress(requested?.type)
     const destination = {
-      state: usState || null,
+      state: checkAddress && usState ? usState : null,
       // Only judge the ZIP once it is complete, so "941" doesn't flash
       // "outside our area" while the customer is still typing.
-      postalCode: isZipCode(zip) ? zip : null,
+      postalCode: checkAddress && isZipCode(zip) ? zip : null,
     }
     return new Map<number, Eligibility>(
       deliveryOptions.map((option) => [
@@ -118,24 +132,29 @@ export function CheckoutForm({
         checkEligibility(option, { subtotal, destination }),
       ]),
     )
-  }, [deliveryOptions, subtotal, usState, zip])
-
-  const [methodId, setMethodId] = useState<number | null>(() => {
-    // Keep the option chosen before a failed attempt; otherwise pre-select
-    // the first option that applies (usually the cheapest common choice).
-    const previous = Number(values.deliveryMethod)
-    if (deliveryOptions.some((option) => option.id === previous)) return previous
-    return deliveryOptions.find((option) => eligibility.get(option.id)?.ok)?.id ?? null
-  })
+  }, [deliveryOptions, subtotal, usState, zip, isClient, requested?.type])
 
   // Derived, not stored: if the chosen option stops applying (e.g. the state
   // changed to one it doesn't ship to), nothing is selected until the
   // customer picks another one.
-  const selected =
-    deliveryOptions.find((option) => option.id === methodId && eligibility.get(option.id)?.ok) ??
-    null
+  const selected = requested && eligibility.get(requested.id)?.ok ? requested : null
   const fee = selected ? deliveryFee(selected, subtotal) : null
   const total = subtotal + (fee ?? 0)
+  const deliveryHint = selected
+    ? null
+    : deliveryOptions.some((option) => eligibility.get(option.id)?.ok)
+      ? 'Choose an available delivery option to see your total.'
+      : 'No delivery option is available. Check your address and the requirements above.'
+
+  // ---- Payment ----
+  const [requestedPayment, setPayment] = useState<PaymentChoice>(
+    (values.paymentMethod as PaymentChoice) || paymentMethods[0] || 'manual',
+  )
+  const payment = paymentMethods.includes(requestedPayment)
+    ? requestedPayment
+    : (paymentMethods[0] ?? 'manual')
+  const payByCard = payment === 'stripe'
+  const needsReview = !isClient && state.code !== 'review'
 
   // Address: needed for shipping and drop-off. Without JavaScript (and while
   // nothing is selected) it's always shown, so a plain form post can work.
@@ -161,13 +180,19 @@ export function CheckoutForm({
 
   const formRef = useRef<HTMLFormElement>(null)
   const summaryRef = useRef<HTMLDivElement>(null)
+  const deliveryRef = useRef<HTMLFieldSetElement>(null)
 
   // After a failed attempt, move keyboard focus to the first problem so
   // screen-reader and keyboard users land on it (sighted users see it too).
   useEffect(() => {
     const first = CHECKOUT_FIELDS.find((field) => errors[field])
     if (first) {
-      formRef.current?.querySelector<HTMLElement>(`[name="${first}"]:not([disabled])`)?.focus()
+      const field = formRef.current?.querySelector<HTMLElement>(
+        `[name="${first}"]:not(:disabled):not([type="hidden"])`,
+      )
+      const fallback = first === 'deliveryMethod' ? deliveryRef.current : summaryRef.current
+      const target = field ?? fallback
+      target?.focus()
     } else if (state.message && state.attempt > 0) {
       summaryRef.current?.focus()
     }
@@ -176,31 +201,35 @@ export function CheckoutForm({
 
   /** Browser-side check with the shared schema; stops the post if something is missing. */
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    // Changing the state or ZIP can invalidate every radio, leaving no
+    // focusable input. Take the shopper back to the reasons in that case.
+    if (!selected) {
+      event.preventDefault()
+      const option = deliveryRef.current?.querySelector<HTMLInputElement>('input:enabled')
+      const target = option ?? deliveryRef.current
+      target?.focus()
+      return
+    }
     const formData = new FormData(event.currentTarget)
     const parsed = parseCheckout(formData)
     const found: FieldErrors = parsed.success ? {} : { ...parsed.fieldErrors }
 
-    if (!selected) {
-      found.deliveryMethod = 'Choose a delivery option.'
-    } else {
-      // Which address/phone fields the chosen option requires. Only their
-      // presence is checked here, so the raw strings are enough.
-      const raw = Object.fromEntries(
-        ['phone', 'addressLine1', 'city', 'state', 'postalCode'].map((field) => [
-          field,
-          (formData.get(field) as string | null)?.trim() || undefined,
-        ]),
-      ) as Pick<CheckoutInput, 'phone' | 'addressLine1' | 'city' | 'state' | 'postalCode'>
-      const missing = deliveryFieldErrors(raw as CheckoutInput, {
-        needsAddress: needsAddress(selected.type),
-        needsPhone: phoneRequired,
-      })
-      // Format problems (e.g. a bad ZIP) from the schema win over "missing".
-      for (const [field, message] of Object.entries(missing) as [CheckoutField, string][]) {
-        found[field] ??= message
-      }
+    // Which address/phone fields the chosen option requires. Only their
+    // presence is checked here, so the raw strings are enough.
+    const raw = Object.fromEntries(
+      ['phone', 'addressLine1', 'city', 'state', 'postalCode'].map((field) => [
+        field,
+        (formData.get(field) as string | null)?.trim() || undefined,
+      ]),
+    ) as Pick<CheckoutInput, 'phone' | 'addressLine1' | 'city' | 'state' | 'postalCode'>
+    const missing = deliveryFieldErrors(raw as CheckoutInput, {
+      needsAddress: needsAddress(selected.type),
+      needsPhone: phoneRequired,
+    })
+    // Format problems (e.g. a bad ZIP) from the schema win over "missing".
+    for (const [field, message] of Object.entries(missing) as [CheckoutField, string][]) {
+      found[field] ??= message
     }
-
     if (Object.keys(found).length > 0) {
       event.preventDefault() // don't send; React won't run the action
       setClientErrors(found)
@@ -209,11 +238,12 @@ export function CheckoutForm({
     setClientErrors(null)
   }
 
-  const showBagLink = state.code ? BAG_ERROR_CODES.includes(state.code) : false
+  const showBagLink = BAG_ERROR_CODES.some((code) => code === state.code)
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-14">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-x-14">
       <form
+        id="checkout-form"
         key={state.attempt}
         ref={formRef}
         action={formAction}
@@ -222,20 +252,30 @@ export function CheckoutForm({
         // built-in bubbles, so every error looks and reads the same way.
         noValidate
         aria-describedby={state.message ? 'checkout-message' : undefined}
-        className="space-y-8"
+        className="min-w-0 space-y-8 [overflow-wrap:anywhere] [&_fieldset]:min-w-0"
       >
         {state.message && (
           <div
             id="checkout-message"
             ref={summaryRef}
             tabIndex={-1}
-            role="alert"
-            className="rounded-[10px] border border-danger/30 bg-danger/5 p-4 text-danger"
+            role={state.code === 'review' ? 'status' : 'alert'}
+            className={cn(
+              'rounded-[10px] border p-4',
+              state.code === 'review'
+                ? 'border-line bg-surface'
+                : 'border-danger/30 bg-danger/5 text-danger',
+            )}
           >
             <p className="font-semibold">{state.message}</p>
+            {state.code === 'review' && (
+              <a href="#summary-heading" className="underline">
+                Go to order summary
+              </a>
+            )}
             {showBagLink && (
               <p className="mt-1">
-                <Link href="/cart" className="underline">
+                <Link href="/cart" prefetch={false} className="underline">
                   Review your bag
                 </Link>
               </p>
@@ -282,7 +322,18 @@ export function CheckoutForm({
 
         {/* ---- Delivery ---- */}
         <Section title="Delivery" step={2}>
-          <fieldset aria-describedby={errors.deliveryMethod ? 'deliveryMethod-error' : undefined}>
+          <fieldset
+            ref={deliveryRef}
+            tabIndex={-1}
+            className="scroll-mt-16 rounded-lg"
+            aria-describedby={
+              deliveryHint
+                ? 'delivery-hint'
+                : errors.deliveryMethod
+                  ? 'deliveryMethod-error'
+                  : undefined
+            }
+          >
             <legend className="sr-only">Delivery option</legend>
             {deliveryOptions.length === 0 ? (
               <p className="text-muted">
@@ -304,7 +355,13 @@ export function CheckoutForm({
                 ))}
               </ul>
             )}
-            <FieldError id="deliveryMethod-error" message={errors.deliveryMethod} />
+            {deliveryHint ? (
+              <p id="delivery-hint" role="status" className="mt-2 text-sm font-medium text-danger">
+                {deliveryHint}
+              </p>
+            ) : (
+              <FieldError id="deliveryMethod-error" message={errors.deliveryMethod} />
+            )}
           </fieldset>
         </Section>
 
@@ -317,10 +374,16 @@ export function CheckoutForm({
           className="space-y-4"
         >
           <Section title="Delivery address" step={3} as="div">
-            <p className="-mt-2 text-sm text-muted">We deliver within the United States only.</p>
+            <p className="-mt-2 text-sm text-muted">
+              We deliver within the United States only.
+              {!isClient &&
+                deliveryOptions.some((option) => option.type === 'pickup') &&
+                ' Leave this section blank for pickup.'}
+            </p>
             <TextField
               name="addressLine1"
               label="Street address"
+              required
               autoComplete="address-line1"
               defaultValue={values.addressLine1}
               error={errors.addressLine1}
@@ -336,22 +399,25 @@ export function CheckoutForm({
               <TextField
                 name="city"
                 label="City"
+                required
                 autoComplete="address-level2"
                 defaultValue={values.city}
                 error={errors.city}
               />
-              <Field name="state" label="State" error={errors.state}>
+              <Field name="state" label="State" required error={errors.state}>
                 {(describedBy) => (
                   <select
                     id="field-state"
                     name="state"
                     autoComplete="address-level1"
+                    aria-required="true"
                     value={usState}
                     onChange={(event) => setUsState(event.target.value)}
                     aria-invalid={errors.state ? true : undefined}
                     aria-describedby={describedBy}
                     className={inputClass(Boolean(errors.state))}
                   >
+                    <option value="">Choose a state</option>
                     {US_STATES.map(({ label, value }) => (
                       <option key={value} value={value}>
                         {label}
@@ -360,12 +426,13 @@ export function CheckoutForm({
                   </select>
                 )}
               </Field>
-              <Field name="postalCode" label="ZIP code" error={errors.postalCode}>
+              <Field name="postalCode" label="ZIP code" required error={errors.postalCode}>
                 {(describedBy) => (
                   <input
                     id="field-postalCode"
                     name="postalCode"
                     autoComplete="postal-code"
+                    aria-required="true"
                     inputMode="numeric"
                     maxLength={10}
                     value={zip}
@@ -401,36 +468,158 @@ export function CheckoutForm({
 
         {/* ---- Payment ---- */}
         <Section title="Payment" step={showAddress ? 5 : 4}>
-          <div className="rounded-[10px] border border-line bg-page p-4">
-            <p className="font-semibold">Pay after ordering</p>
-            <p className="mt-1 text-muted">{paymentInstructions}</p>
-            <p className="mt-2 text-sm text-muted">
-              No card details are needed and nothing is charged online.
-            </p>
-          </div>
+          {paymentMethods.length > 1 ? (
+            <fieldset aria-describedby={errors.paymentMethod ? 'paymentMethod-error' : undefined}>
+              <legend className="sr-only">How would you like to pay?</legend>
+              <ul className="space-y-3">
+                {paymentMethods.map((method) => (
+                  <PaymentOptionRow
+                    key={method}
+                    method={method}
+                    checked={payment === method}
+                    onSelect={() => setPayment(method)}
+                    paymentInstructions={paymentInstructions}
+                  />
+                ))}
+              </ul>
+              {errors.paymentMethod && (
+                <p id="paymentMethod-error" className="mt-2 text-sm text-danger">
+                  {errors.paymentMethod}
+                </p>
+              )}
+            </fieldset>
+          ) : (
+            <>
+              <input type="hidden" name="paymentMethod" value={payment} />
+              <div className="rounded-[10px] border border-line bg-page p-4">
+                <PaymentOptionText method={payment} paymentInstructions={paymentInstructions} />
+              </div>
+            </>
+          )}
         </Section>
 
-        {/* Hidden fields: the total the customer is agreeing to, and this checkout's ID. */}
+        {/* Compare the displayed items as well as the total with the current bag. */}
+        {!isClient && <input type="hidden" name="staticCheckout" value="1" />}
+        <input type="hidden" name="expectedCart" value={serializeCart(lines)} />
         <input type="hidden" name="expectedTotal" value={total} />
         <input type="hidden" name="checkoutId" value={checkoutId} />
-
-        <div className="border-t border-line pt-6">
-          <button
-            type="submit"
-            className="btn w-full sm:w-auto"
-            disabled={pending}
-            aria-disabled={pending}
-          >
-            {pending ? 'Placing your order…' : `Place order · ${formatPrice(total)}`}
-          </button>
-          <p className="mt-3 text-sm text-muted">
-            By placing your order you agree to pay {formatPrice(total)} as described above.
-          </p>
-        </div>
       </form>
 
-      <OrderSummary lines={lines} subtotal={subtotal} fee={fee} total={total} />
+      {/* Keep one live summary, before the final action on small screens.
+          Native form association also submits when JavaScript is disabled. */}
+      <OrderSummary
+        lines={lines}
+        subtotal={subtotal}
+        fee={needsReview ? null : fee}
+        total={total}
+        deliveryName={needsReview ? undefined : selected?.name}
+        payment={needsReview ? undefined : payment}
+      />
+
+      <div className="border-t border-line pt-6">
+        <button
+          form="checkout-form"
+          type="submit"
+          className="btn w-full sm:w-auto"
+          disabled={pending}
+          aria-disabled={pending}
+        >
+          {needsReview
+            ? 'Review order'
+            : !selected
+              ? 'Review delivery options'
+              : payByCard
+                ? pending
+                  ? 'Opening secure payment…'
+                  : `Continue to payment · ${formatPrice(total)}`
+                : pending
+                  ? 'Placing your order…'
+                  : `Place order · ${formatPrice(total)}`}
+        </button>
+        <p className="mt-3 text-sm text-muted">
+          {needsReview
+            ? 'Check your delivery fee and total before you place your order.'
+            : (deliveryHint ??
+              (payByCard
+                ? `Your order is saved, then Stripe's secure page opens to take ${formatPrice(total)}. If you leave that page, you can pay later from your order page.`
+                : `By placing your order you agree to pay ${formatPrice(total)} as described above.`))}
+        </p>
+      </div>
     </div>
+  )
+}
+
+// -----------------------------------------------------------------------------
+// Payment options
+// -----------------------------------------------------------------------------
+
+function PaymentOptionText({
+  method,
+  paymentInstructions,
+}: {
+  method: PaymentChoice
+  paymentInstructions: string
+}) {
+  if (method === 'stripe') {
+    return (
+      <>
+        <span className="block font-semibold">Pay by card now</span>
+        <span className="mt-1 block text-muted">
+          Stripe&apos;s secure page opens after this step. Visa, Mastercard, American Express, and
+          Apple Pay or Google Pay where your device supports them.
+        </span>
+        <span className="mt-2 block text-sm text-muted">
+          Your card details go to Stripe only; this site never sees them.
+        </span>
+      </>
+    )
+  }
+  return (
+    <>
+      <span className="block font-semibold">Pay after ordering</span>
+      <span className="mt-1 block text-muted">{paymentInstructions}</span>
+      <span className="mt-2 block text-sm text-muted">
+        No card details are needed and nothing is charged online.
+      </span>
+    </>
+  )
+}
+
+function PaymentOptionRow({
+  method,
+  checked,
+  onSelect,
+  paymentInstructions,
+}: {
+  method: PaymentChoice
+  checked: boolean
+  onSelect: () => void
+  paymentInstructions: string
+}) {
+  const id = `payment-${method}`
+  return (
+    <li>
+      <label
+        htmlFor={id}
+        className={cn(
+          'flex cursor-pointer gap-3 rounded-[10px] border bg-surface p-4 transition',
+          'border-line hover:border-muted has-checked:border-accent has-checked:ring-2 has-checked:ring-accent/30',
+        )}
+      >
+        <input
+          id={id}
+          type="radio"
+          name="paymentMethod"
+          value={method}
+          checked={checked}
+          onChange={onSelect}
+          className="mt-1 size-4 accent-accent"
+        />
+        <span className="flex-1">
+          <PaymentOptionText method={method} paymentInstructions={paymentInstructions} />
+        </span>
+      </label>
+    </li>
   )
 }
 
@@ -466,7 +655,7 @@ function DeliveryOptionRow({
         htmlFor={id}
         className={cn(
           'flex cursor-pointer gap-3 rounded-[10px] border bg-surface p-4 transition',
-          checked ? 'border-accent ring-2 ring-accent/30' : 'border-line hover:border-muted',
+          'border-line hover:border-muted has-checked:border-accent has-checked:ring-2 has-checked:ring-accent/30',
           // No option chosen yet and the form was submitted: outline them all.
           invalid && !checked && 'border-danger',
           disabled && 'cursor-not-allowed opacity-60 hover:border-line',
@@ -502,7 +691,7 @@ function DeliveryOptionRow({
 }
 
 // -----------------------------------------------------------------------------
-// Order summary (right column on desktop, below the form on phones)
+// Order summary (right column on desktop, above the submit button on phones)
 // -----------------------------------------------------------------------------
 
 function OrderSummary({
@@ -510,19 +699,23 @@ function OrderSummary({
   subtotal,
   fee,
   total,
+  deliveryName,
+  payment,
 }: {
   lines: CheckoutSummaryLine[]
   subtotal: number
   fee: number | null
   total: number
+  deliveryName?: string
+  payment?: PaymentChoice
 }) {
   return (
     <aside
       aria-labelledby="summary-heading"
-      className="h-fit rounded-[10px] bg-surface p-5 shadow-card lg:sticky lg:top-6"
+      className="h-fit min-w-0 rounded-[10px] bg-surface p-5 shadow-card lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1"
     >
       <div className="mb-4 flex items-baseline justify-between">
-        <h2 id="summary-heading" className="text-xl">
+        <h2 id="summary-heading" tabIndex={-1} className="text-xl">
           Order summary
         </h2>
         <Link href="/cart" className="text-sm">
@@ -548,7 +741,7 @@ function OrderSummary({
                 {line.quantity}
               </span>
             </div>
-            <div className="flex flex-1 justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
               <div>
                 <p className="font-medium leading-snug">{line.title}</p>
                 <p className="text-sm text-muted">
@@ -566,17 +759,23 @@ function OrderSummary({
           <dt className="text-muted">Subtotal</dt>
           <dd>{formatPrice(subtotal)}</dd>
         </div>
-        <div className="flex justify-between">
-          <dt className="text-muted">Delivery</dt>
-          <dd>{fee == null ? 'Choose an option' : fee === 0 ? 'Free' : formatPrice(fee)}</dd>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted [overflow-wrap:anywhere]">{deliveryName ?? 'Delivery'}</dt>
+          <dd>{fee == null ? 'Pending' : fee === 0 ? 'Free' : formatPrice(fee)}</dd>
         </div>
+        {payment && (
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">Payment</dt>
+            <dd className="text-right">{payment === 'stripe' ? 'Card' : 'After ordering'}</dd>
+          </div>
+        )}
         <div
           className="flex justify-between border-t border-line pt-3 text-lg font-semibold"
           // Announce total changes (e.g. after picking a delivery option).
           aria-live="polite"
         >
           <dt>Total</dt>
-          <dd>{formatPrice(total)}</dd>
+          <dd>{fee == null ? 'Pending' : formatPrice(total)}</dd>
         </div>
       </dl>
       <p className="mt-3 text-xs text-muted">Prices in USD. Sales tax is not charged.</p>
@@ -619,7 +818,7 @@ function Section({
 
 const inputClass = (invalid: boolean) =>
   cn(
-    'w-full rounded-md border bg-surface px-3 py-2.5 text-base',
+    'w-full min-w-0 rounded-md border bg-surface px-3 py-2.5 text-base',
     'focus:outline-3 focus:outline-offset-0 focus:outline-accent',
     invalid ? 'border-danger' : 'border-line',
   )

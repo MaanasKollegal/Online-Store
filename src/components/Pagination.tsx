@@ -19,13 +19,16 @@ export function Pagination({ page, totalPages, params }: Props) {
   }
 
   return (
-    <nav aria-label="Pages" className="mt-8 flex items-center justify-center gap-4">
+    <nav
+      aria-label="Pages"
+      className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-4"
+    >
       {page > 1 && (
         <Link className="btn btn-outline" href={href(page - 1)}>
           ← Previous
         </Link>
       )}
-      <span className="text-muted">
+      <span className="order-first w-full text-center text-muted sm:order-none sm:w-auto">
         Page {page} of {totalPages}
       </span>
       {page < totalPages && (

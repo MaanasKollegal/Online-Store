@@ -30,8 +30,11 @@ export const parseSort = (value: unknown): SortKey =>
 
 /** Parse ?page= into a positive integer (defaults to 1). */
 export const parsePage = (value: unknown): number => {
+  if (typeof value !== 'string' && typeof value !== 'number') return 1
   const page = Number(value)
-  return Number.isInteger(page) && page > 0 ? page : 1
+  return Number.isInteger(page) && page > 0 && Number.isSafeInteger(page * PRODUCTS_PER_PAGE)
+    ? page
+    : 1
 }
 
 export const LOW_STOCK_THRESHOLD = 3
@@ -43,7 +46,17 @@ export const stockStatus = (product: Pick<Product, 'inventory'>): 'in' | 'low' |
   return 'in'
 }
 
-export const isOnSale = (product: Pick<Product, 'priceInUSD' | 'compareAtPriceInUSD'>): boolean =>
-  product.compareAtPriceInUSD != null &&
-  product.priceInUSD != null &&
-  product.compareAtPriceInUSD > product.priceInUSD
+export type PriceFields = Pick<Product, 'priceInUSDEnabled' | 'priceInUSD'>
+
+/** The admin can disable a USD price without clearing the old amount. */
+export const sellingPrice = ({ priceInUSDEnabled, priceInUSD }: PriceFields): number | null =>
+  priceInUSDEnabled && priceInUSD != null && Number.isSafeInteger(priceInUSD) && priceInUSD > 0
+    ? priceInUSD
+    : null
+
+export const isOnSale = (product: PriceFields & Pick<Product, 'compareAtPriceInUSD'>): boolean => {
+  const price = sellingPrice(product)
+  return (
+    price !== null && product.compareAtPriceInUSD != null && product.compareAtPriceInUSD > price
+  )
+}

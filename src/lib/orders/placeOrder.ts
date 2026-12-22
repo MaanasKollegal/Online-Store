@@ -42,13 +42,15 @@ import {
 } from 'payload'
 
 import type { DeliveryMethod, Order } from '@/payload-types'
-import type { CartLine } from '@/lib/cart/cart'
+import { serializeCart, type CartLine } from '@/lib/cart/cart'
 import { loadPricedCart } from '@/lib/cart/load'
 import type { PricedLine } from '@/lib/cart/pricing'
 import { deliveryFieldErrors, parseCheckout, type FieldErrors } from '@/lib/checkout/schema'
 import { checkEligibility, deliveryFee, needsAddress } from '@/lib/delivery'
 import { formatPrice } from '@/lib/money'
-import { getPaymentProvider, type PaymentStart } from '@/lib/payments'
+import { startPaymentFor, type PaymentStart } from '@/lib/payments'
+import { availablePaymentMethods, choosePaymentMethod } from '@/lib/payments/options'
+import { cardPaymentsAvailable } from '@/lib/payments/stripe/config'
 import { normalizeUSPhone } from '@/lib/us'
 
 export type PlaceOrderErrorCode =
@@ -61,7 +63,8 @@ export type PlaceOrderErrorCode =
   | 'error' // anything unexpected (logged)
 
 export type PlaceOrderResult =
-  | { ok: true; order: Order; payment: PaymentStart }
+  | { ok: true; created: boolean; order: Order; payment: PaymentStart }
+  | { ok: false; code: 'review'; message: string; fieldErrors?: never }
   | { ok: false; code: PlaceOrderErrorCode; message: string; fieldErrors?: FieldErrors }
 
 export type PlaceOrderArgs = {
@@ -69,6 +72,8 @@ export type PlaceOrderArgs = {
   cart: CartLine[]
   /** The submitted checkout form (FormData from the action, or a plain object in tests). */
   form: FormData | Record<string, unknown>
+  /** Validate a plain HTML checkout and show the selected fees without placing the order. */
+  reviewOnly?: boolean
   /** Absolute site URL, used to build the confirmation link for the payment provider. */
   serverUrl?: string
 }
@@ -92,6 +97,7 @@ export async function placeOrder(
   {
     cart,
     form,
+    reviewOnly = false,
     serverUrl = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
   }: PlaceOrderArgs,
 ): Promise<PlaceOrderResult> {
@@ -104,13 +110,45 @@ export async function placeOrder(
 
   // Same checkout submitted again (double click, browser retry)? Return the
   // order it already created instead of making a second one.
+  // (For a card order that isn't paid yet, send them on to payment again.)
   const existing = await findOrderByCheckoutId(payload, input.checkoutId)
-  if (existing) return { ok: true, order: existing, payment: { kind: 'none' } }
+  if (existing) {
+    return {
+      ok: true,
+      created: false,
+      order: existing,
+      // A review can show an existing order, but must never start a new payment.
+      payment: reviewOnly ? { kind: 'none' } : await startPaymentFor(payload, existing, serverUrl),
+    }
+  }
+
+  // Another tab can replace the cookie with a different bag at the same total.
+  // Only use the form snapshot to detect a mismatch. Orders still use the cookie
+  // and current database prices. Internal callers (such as the seed script)
+  // pass their own cart directly, without a browser form or a shared cookie.
+  if (form instanceof FormData && form.get('expectedCart') !== serializeCart(cart)) {
+    return fail(
+      'cart_changed',
+      'Your bag changed since you opened checkout. Please review it before ordering.',
+    )
+  }
 
   // ---- 2. Store open? ----
   const settings = await payload.findGlobal({ slug: 'checkout-settings', depth: 0 })
   if (settings.acceptingOrders === false) {
     return fail('paused', settings.pausedMessage || 'We are not taking new orders right now.')
+  }
+
+  // How the customer pays: one of the ways Checkout settings offer (card
+  // only when Stripe keys are set up).
+  const paymentMethod = choosePaymentMethod(
+    availablePaymentMethods(settings.paymentOptions, cardPaymentsAvailable()),
+    input.paymentMethod,
+  )
+  if (!paymentMethod) {
+    return fail('invalid', 'Please choose how to pay.', {
+      paymentMethod: 'That way to pay is not available right now. Please choose another.',
+    })
   }
 
   // ---- 3. Bag ----
@@ -167,6 +205,13 @@ export async function placeOrder(
   const fee = deliveryFee(method, priced.subtotal)
   const tax = calculateTax({ subtotal: priced.subtotal, deliveryFee: fee })
   const total = priced.subtotal + fee + tax
+  if (reviewOnly) {
+    return {
+      ok: false,
+      code: 'review',
+      message: 'Review your total and payment choice below. Your order has not been placed yet.',
+    }
+  }
   if (total !== input.expectedTotal) {
     return fail(
       'total_changed',
@@ -234,7 +279,7 @@ export async function placeOrder(
         : undefined,
       status: 'pending',
       paymentStatus: 'unpaid',
-      paymentMethod: getPaymentProvider().id,
+      paymentMethod,
       stockReserved: true,
     })
 
@@ -244,7 +289,14 @@ export async function placeOrder(
     // Lost a race with an identical submission of this same checkout? Then
     // that one created the order: return it (its stock is already reserved).
     const winner = await findOrderByCheckoutId(payload, input.checkoutId)
-    if (winner) return { ok: true, order: winner, payment: { kind: 'none' } }
+    if (winner) {
+      return {
+        ok: true,
+        created: false,
+        order: winner,
+        payment: await startPaymentFor(payload, winner, serverUrl),
+      }
+    }
 
     payload.logger.error({ err: error, msg: 'placeOrder failed' })
     return fail(
@@ -255,15 +307,11 @@ export async function placeOrder(
 
   // ---- 8. Payment ----
   // Outside the try above: the order exists now, so a payment hiccup must
-  // never release its stock. (Manual payment can't fail; Phase 3's Stripe
-  // provider should return an error the confirmation page can show, letting
-  // the customer retry payment for the same order.)
-  const payment = await getPaymentProvider().startPayment({
-    order,
-    payload,
-    confirmationUrl: new URL(`/orders/${order.accessToken}`, serverUrl).toString(),
-  })
-  return { ok: true, order, payment }
+  // never release its stock. Manual payment has nothing to do; for cards this
+  // opens a Stripe Checkout page, or returns { kind: 'failed' } and the order
+  // page offers "Pay now" (see src/lib/payments).
+  const payment = await startPaymentFor(payload, order, serverUrl)
+  return { ok: true, created: true, order, payment }
 }
 
 // -----------------------------------------------------------------------------

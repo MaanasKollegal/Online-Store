@@ -150,4 +150,21 @@ describe('search', () => {
     const { docs } = await searchProducts('clothing')
     expect(docs.map((p) => p.slug)).toEqual(['scarf'])
   })
+
+  it('combines words across the collection, product name and description in any order', async () => {
+    const { docs } = await searchProducts('  chipotle  SAUCES smoky chipotle ')
+    expect(docs.map((p) => p.slug)).toEqual(['salsa'])
+  })
+
+  it.each(['sauces scarf', 'chili winter', 'chili draft'])(
+    'requires every word on a single visible, published product for %s',
+    async (query) => {
+      expect((await searchProducts(query)).docs).toHaveLength(0)
+    },
+  )
+
+  it('preserves the chosen price order for search results', async () => {
+    const { docs } = await searchProducts('sauces', { sort: 'price-desc' })
+    expect(docs.map((p) => p.slug)).toEqual(['chili-crisp', 'hot-sauce', 'salsa'])
+  })
 })

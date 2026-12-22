@@ -26,9 +26,12 @@
  *
  * Docs: node_modules/next/dist/docs/01-app/02-guides/server-actions.md
  */
+import { refresh } from 'next/cache'
+
 import { addToCart as addLine, removeFromCart as removeLine, setQuantity } from '@/lib/cart/cart'
 import { loadCartProducts, loadPricedCart } from '@/lib/cart/load'
 import { readCart, writeCart } from '@/lib/cart/server'
+import { sellingPrice } from '@/lib/catalog'
 import { getCheckoutSettings, getPayloadClient } from '@/lib/queries'
 import type { Product } from '@/payload-types'
 
@@ -69,7 +72,7 @@ async function shopperProduct(
 ): Promise<{ product: Product; maxQuantity: number } | null> {
   const [payload, settings] = await Promise.all([getPayloadClient(), getCheckoutSettings()])
   const [product] = await loadCartProducts(payload, [productId])
-  if (!product) return null
+  if (!product || sellingPrice(product) === null) return null
   // Same rule as priceCart(): never more than the stock or the owner's cap.
   const stock = Math.max(0, product.inventory ?? 0)
   return { product, maxQuantity: Math.min(stock, settings.maxQuantityPerItem ?? 10) }
@@ -96,7 +99,11 @@ export async function addToCart(
   if (!productId) return { status: 'error', message: 'Sorry, we could not add that item.' }
 
   const found = await shopperProduct(productId)
-  if (!found) return { status: 'error', message: 'Sorry, this item is no longer available.' }
+  if (!found) {
+    // Replace a stale price and purchase controls even though no cookie changed.
+    refresh()
+    return { status: 'error', message: 'Sorry, this item is no longer available.' }
+  }
   const { product, maxQuantity } = found
   if (maxQuantity === 0) return { status: 'error', message: 'Sorry, this item is sold out.' }
 

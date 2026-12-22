@@ -684,6 +684,9 @@ export interface Order {
    */
   paymentStatus: 'unpaid' | 'paid' | 'refunded';
   paymentMethod: 'manual' | 'stripe';
+  stripeCheckoutSessionId?: string | null;
+  stripePaymentIntentId?: string | null;
+  stripeLivemode?: boolean | null;
   paidAt?: string | null;
   /**
    * Set by the checkout. Cleared when a cancel or refund puts the items back.
@@ -1130,6 +1133,9 @@ export interface OrdersSelect<T extends boolean = true> {
   currency?: T;
   paymentStatus?: T;
   paymentMethod?: T;
+  stripeCheckoutSessionId?: T;
+  stripePaymentIntentId?: T;
+  stripeLivemode?: T;
   paidAt?: T;
   stockReserved?: T;
   checkoutId?: T;
@@ -1288,7 +1294,11 @@ export interface CheckoutSetting {
    */
   pausedMessage?: string | null;
   /**
-   * How customers pay until card payments are switched on. Shown at checkout and on the order confirmation.
+   * Card payments go through Stripe and need Stripe keys in .env (see below). Without them the shop falls back to "Pay after ordering".
+   */
+  paymentOptions: 'pay_later' | 'card' | 'card_or_pay_later';
+  /**
+   * How customers who choose "Pay after ordering" pay you. Shown at checkout and on their order page until you mark the order paid. Not used when "How customers can pay" is "Card only".
    */
   paymentInstructions: string;
   /**
@@ -1330,6 +1340,7 @@ export interface SiteSettingsSelect<T extends boolean = true> {
 export interface CheckoutSettingsSelect<T extends boolean = true> {
   acceptingOrders?: T;
   pausedMessage?: T;
+  paymentOptions?: T;
   paymentInstructions?: T;
   maxQuantityPerItem?: T;
   firstOrderNumber?: T;

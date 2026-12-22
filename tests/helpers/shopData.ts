@@ -109,6 +109,19 @@ export async function acceptingOrders(): Promise<boolean> {
   return settings.acceptingOrders !== false
 }
 
+/** Checkout settings → How customers can pay. */
+export type PaymentOptionsSetting = 'pay_later' | 'card' | 'card_or_pay_later'
+
+/** Changes "How customers can pay" and returns the previous value, to restore it after. */
+export async function setPaymentOptions(
+  value: PaymentOptionsSetting,
+): Promise<PaymentOptionsSetting> {
+  const payload = await payloadInstance()
+  const settings = await payload.findGlobal({ slug: 'checkout-settings' })
+  await payload.updateGlobal({ slug: 'checkout-settings', data: { paymentOptions: value } })
+  return settings.paymentOptions ?? 'pay_later'
+}
+
 export async function deleteShopData(data: ShopData | undefined): Promise<void> {
   const payload = await payloadInstance()
   // Orders first: they point at the products.

@@ -26,6 +26,7 @@ export const CHECKOUT_FIELDS = [
   'state',
   'postalCode',
   'note',
+  'paymentMethod',
   'expectedTotal',
   'checkoutId',
 ] as const
@@ -78,6 +79,15 @@ export const checkoutSchema = z.object({
     'Enter a 5-digit ZIP code, e.g. 94110.',
   ),
   note: optionalText(500),
+  /**
+   * "stripe" (card) or "manual" (pay after ordering), when the checkout
+   * offers a choice. Left out, the server uses the only method offered.
+   * Whether the chosen one is allowed is checked in placeOrder().
+   */
+  paymentMethod: z
+    .enum(['stripe', 'manual'], { error: 'Choose how to pay.' })
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
   /**
    * The total (in cents) the customer saw when they pressed "Place order".
    * If prices, stock or the delivery fee changed in the meantime, the server

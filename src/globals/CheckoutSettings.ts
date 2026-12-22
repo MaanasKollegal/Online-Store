@@ -1,6 +1,7 @@
 import type { GlobalConfig } from 'payload'
 
 import { isAdmin, publicAccess } from '@/access'
+import { PAYMENT_OPTION_SETTINGS } from '@/lib/payments/options'
 
 /**
  * Checkout settings: store-wide rules for taking orders.
@@ -41,14 +42,43 @@ export const CheckoutSettings: GlobalConfig = {
       },
     },
     {
+      name: 'paymentOptions',
+      label: 'How customers can pay',
+      type: 'select',
+      required: true,
+      defaultValue: 'pay_later',
+      options: PAYMENT_OPTION_SETTINGS.map(({ value, label }) => ({ value, label })),
+      admin: {
+        isClearable: false,
+        description:
+          'Card payments go through Stripe and need Stripe keys in .env (see below). Without them the shop falls back to "Pay after ordering".',
+      },
+    },
+    {
+      // Shows whether Stripe keys are set up (read from .env on the server).
+      name: 'stripeStatus',
+      type: 'ui',
+      admin: {
+        condition: (data) => data?.paymentOptions !== 'pay_later',
+        components: { Field: '/components/admin/StripeStatusField#StripeStatusField' },
+      },
+    },
+    {
       name: 'paymentInstructions',
+      label: 'Pay-after-ordering instructions',
       type: 'textarea',
       required: true,
       defaultValue:
         "No payment is taken online yet. After you order, we'll text or email you to arrange payment by Venmo, Zelle or cash on drop-off.",
+      // Always shown, even when only card payments are on. Payload stores a
+      // field with an admin `condition` as a nullable column, and changing
+      // this NOT NULL column to nullable makes the dev schema push rebuild
+      // the checkout_settings table, which fails on a Phase 2 database
+      // ("no such column: payment_options"). Keeping it plain lets SQLite
+      // just add the new column, so no database reset is needed.
       admin: {
         description:
-          'How customers pay until card payments are switched on. Shown at checkout and on the order confirmation.',
+          'How customers who choose "Pay after ordering" pay you. Shown at checkout and on their order page until you mark the order paid. Not used when "How customers can pay" is "Card only".',
       },
     },
     {

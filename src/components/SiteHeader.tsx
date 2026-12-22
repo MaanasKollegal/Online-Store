@@ -31,15 +31,19 @@ export function SiteHeader({ settings, categories, cartCount }: Props) {
           Phones: logo and bag share the first line and the search box wraps to
           a full-width second line (the `order-*` classes swap their order).
         */}
-        <div className="container-page flex flex-wrap items-center gap-4 py-4">
-          <Link href="/" className="mr-auto no-underline" aria-label={`${settings.storeName} home`}>
+        <div className="container-page flex flex-wrap items-center gap-2.5 py-3 sm:gap-4 sm:py-4">
+          <Link
+            href="/"
+            className="mr-auto min-w-0 max-w-[calc(100%-8rem)] no-underline [overflow-wrap:anywhere]"
+            aria-label={`${settings.storeName} home`}
+          >
             {logo ? (
               <Image
                 src={mediaUrl(logo)}
                 alt={settings.storeName}
                 width={logo.width ?? 200}
                 height={logo.height ?? 56}
-                className="h-14 w-auto"
+                className="h-14 w-auto max-w-full object-contain object-left"
                 priority
               />
             ) : (
@@ -65,7 +69,11 @@ export function SiteHeader({ settings, categories, cartCount }: Props) {
               maxLength={100}
               className="w-full bg-transparent py-2 pr-1 pl-4 outline-none sm:w-64"
             />
-            <button type="submit" aria-label="Search" className="px-3.5 py-2 text-muted">
+            <button
+              type="submit"
+              aria-label="Search"
+              className="grid size-11 shrink-0 place-items-center rounded-full text-muted"
+            >
               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
                 <path
                   fill="currentColor"
@@ -79,8 +87,8 @@ export function SiteHeader({ settings, categories, cartCount }: Props) {
         </div>
 
         <nav aria-label="Main" className="border-t border-line">
-          {/* Scrolls sideways on narrow phones instead of wrapping. */}
-          <div className="container-page flex gap-7 overflow-x-auto py-3 [scrollbar-width:none]">
+          {/* All destinations remain discoverable even on a narrow phone. */}
+          <div className="container-page flex flex-wrap items-center justify-between gap-x-3 sm:justify-start sm:gap-x-7 sm:py-1">
             <NavLink href="/">Home</NavLink>
             {categories.map((category) => (
               <NavLink key={category.id} href={`/shop/${category.slug}`}>

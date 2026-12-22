@@ -2,12 +2,13 @@ import Link from 'next/link'
 
 import type { Product } from '@/payload-types'
 import { readCart } from '@/lib/cart/server'
+import { sellingPrice, type PriceFields } from '@/lib/catalog'
 import { getCheckoutSettings } from '@/lib/queries'
 
 import { AddToCartForm } from './AddToCartForm'
 
 type Props = {
-  product: Pick<Product, 'id' | 'inventory'>
+  product: PriceFields & Pick<Product, 'id' | 'inventory'>
   /** Passed in by the product page, which already works this out for its stock label. */
   soldOut: boolean
 }
@@ -18,7 +19,7 @@ type Props = {
  * It decides which of three states to show, then hands the interactive part
  * to the client-side <AddToCartForm>:
  *
- *   1. sold out                   → a disabled "Sold out" button
+ *   1. sold out or no price      → a disabled button explaining why
  *   2. the bag already holds the  → a note with a link to the bag
  *      most one order may contain
  *   3. otherwise                  → quantity picker + "Add to bag"
@@ -28,10 +29,11 @@ type Props = {
  * the quantities that can still be added.
  */
 export async function AddToCart({ product, soldOut }: Props) {
-  if (soldOut) {
+  const unpriced = sellingPrice(product) === null
+  if (soldOut || unpriced) {
     return (
       <button type="button" className="btn" disabled>
-        Sold out
+        {unpriced ? 'Unavailable' : 'Sold out'}
       </button>
     )
   }

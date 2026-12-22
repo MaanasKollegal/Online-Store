@@ -92,7 +92,7 @@ export const getProducts = async ({
   return payload.find({
     collection: 'products',
     where: visibleProductsWhere(...(categoryId ? [{ category: { equals: categoryId } }] : [])),
-    sort: SORT_OPTIONS[sort].sort,
+    sort: [SORT_OPTIONS[sort].sort, 'id'],
     page,
     limit,
     depth: 1, // populate category + gallery images in the same call
@@ -149,22 +149,23 @@ export const getRelatedProducts = async (product: Product, limit = 4): Promise<P
 }
 
 /**
- * Case-insensitive search over name, short description and collection name.
- * `like` matches anywhere in the text. Fine for hundreds of products; a large
- * catalog would move to full-text search.
+ * Require every word, but allow different words to match different fields.
+ * For example, "clothing linen" can match the collection and the product name.
  */
 export const searchProducts = async (query: string, { sort = DEFAULT_SORT, page = 1 } = {}) => {
   const payload = await getPayloadClient()
+  const words = [...new Set(query.trim().split(/\s+/))]
+  const matches = words.map((word): Where => ({
+    or: [
+      { title: { like: word } },
+      { shortDescription: { like: word } },
+      { 'category.title': { like: word } },
+    ],
+  }))
   return payload.find({
     collection: 'products',
-    where: visibleProductsWhere({
-      or: [
-        { title: { like: query } },
-        { shortDescription: { like: query } },
-        { 'category.title': { like: query } },
-      ],
-    }),
-    sort: SORT_OPTIONS[sort].sort,
+    where: visibleProductsWhere(...matches),
+    sort: [SORT_OPTIONS[sort].sort, 'id'],
     page,
     limit: PRODUCTS_PER_PAGE,
     depth: 1,

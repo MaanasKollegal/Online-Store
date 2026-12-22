@@ -16,7 +16,10 @@
  *        │     admin when the money arrives.
  *        └─ stripe (Phase 3): create a Stripe Checkout Session for
  *              order.amount → { kind: 'redirect', url }. A Stripe webhook
- *              then marks the order paid (and records a `transactions` doc).
+ *              then marks the order paid (see ./stripe/fulfill.ts).
+ *
+ * If starting the payment fails (Stripe unreachable), the order still
+ * exists, unpaid: → { kind: 'failed' } and the order page offers "Pay now".
  */
 import type { Payload } from 'payload'
 
@@ -28,6 +31,8 @@ export type PaymentStart =
   | { kind: 'none' }
   /** Send the customer to a hosted payment page (e.g. Stripe Checkout). */
   | { kind: 'redirect'; url: string }
+  /** The payment page couldn't be opened; the order is saved and can be paid later. */
+  | { kind: 'failed'; message: string }
 
 export interface PaymentProvider {
   /** Stored on the order as `paymentMethod`. */

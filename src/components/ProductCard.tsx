@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 
 import type { Product } from '@/payload-types'
-import { isOnSale, stockStatus } from '@/lib/catalog'
+import { isOnSale, sellingPrice, stockStatus } from '@/lib/catalog'
 import { asMedia, mediaUrl } from '@/lib/media'
 
 import { ImagePlaceholder } from './ImagePlaceholder'
@@ -15,11 +15,15 @@ import { Price } from './Price'
  */
 export function ProductCard({ product }: { product: Product }) {
   const image = asMedia(product.gallery?.[0]?.image)
-  const soldOut = stockStatus(product) === 'out'
+  const unpriced = sellingPrice(product) === null
+  const soldOut = !unpriced && stockStatus(product) === 'out'
 
   return (
-    <article className="group overflow-hidden rounded-[10px] bg-surface shadow-card">
-      <Link href={`/products/${product.slug}`} className="block h-full no-underline">
+    <article className="group rounded-[10px] bg-surface shadow-card [overflow-wrap:anywhere]">
+      <Link
+        href={`/products/${product.slug}`}
+        className="block h-full overflow-hidden rounded-[inherit] no-underline"
+      >
         <div className="relative aspect-[4/5] overflow-hidden bg-placeholder">
           {image ? (
             <Image
@@ -42,7 +46,11 @@ export function ProductCard({ product }: { product: Product }) {
         </div>
         <div className="px-3.5 pt-3 pb-4">
           <h3 className="mb-1 font-sans text-[0.98rem] font-medium">{product.title}</h3>
-          <Price product={product} />
+          {unpriced ? (
+            <p className="text-sm font-semibold text-muted">Unavailable</p>
+          ) : (
+            <Price product={product} />
+          )}
         </div>
       </Link>
     </article>

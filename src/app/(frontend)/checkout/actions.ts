@@ -12,8 +12,8 @@
  *
  *   1. read the bag from the cookie (never from the form),
  *   2. call placeOrder() with the submitted form,
- *   3. on success: empty the bag and go to the order page (or the payment
- *      provider's page, from Phase 3),
+ *   3. on success: empty the bag and go to the order page, or to Stripe's
+ *      payment page for card orders,
  *   4. on failure: hand the messages and the typed values back to the form.
  *
  * Works with and without JavaScript: with JS the form shows the returned
@@ -51,28 +51,46 @@ export async function placeOrderAction(
   formData: FormData,
 ): Promise<CheckoutState> {
   const [payload, cart] = await Promise.all([getPayloadClient(), readCart()])
-  const result = await placeOrder(payload, { cart, form: formData })
+  // Plain HTML cannot update the fee or payment button as the shopper changes
+  // options. Show the new choices once before accepting a final submission.
+  const reviewOnly =
+    formData.has('staticCheckout') &&
+    (previous.code !== 'review' ||
+      previous.values?.deliveryMethod !== formData.get('deliveryMethod') ||
+      previous.values?.paymentMethod !== formData.get('paymentMethod'))
+  const result = await placeOrder(payload, { cart, form: formData, reviewOnly })
 
   if (result.ok) {
-    // The order exists and its stock is reserved: the bag's job is done.
-    await writeCart([])
+    // A retry may arrive after the shopper has started another bag.
+    if (result.created) await writeCart([])
 
     // `redirect()` works by throwing a special error, so it must not sit
     // inside a try/catch. In a Server Action it becomes a client-side
     // navigation (or a 303 redirect for a no-JavaScript form post).
     if (result.payment.kind === 'redirect') redirect(result.payment.url)
+    // Card payment page couldn't be opened: the order is saved, and its page
+    // explains and offers "Pay now".
+    if (result.payment.kind === 'failed') {
+      redirect(`/orders/${result.order.accessToken}?placed=1&payment=failed`)
+    }
     redirect(`/orders/${result.order.accessToken}?placed=1`)
   }
 
-  // The total the customer saw is out of date (a price or delivery fee was
-  // edited while they were checking out). Re-render the page so the form
-  // shows the new total next to the message, ready to confirm.
-  if (result.code === 'total_changed') refresh()
+  // Reload changed options and prices. The next submit still validates them.
+  if (
+    result.code === 'total_changed' ||
+    result.fieldErrors?.deliveryMethod ||
+    result.fieldErrors?.paymentMethod
+  ) {
+    refresh()
+  }
 
   return {
     attempt: previous.attempt + 1,
     code: result.code,
-    message: result.message,
+    message: result.fieldErrors?.paymentMethod
+      ? 'Payment options changed. Review how you’ll pay before continuing.'
+      : result.message,
     fieldErrors: result.fieldErrors,
     values: echoValues(formData),
   }
