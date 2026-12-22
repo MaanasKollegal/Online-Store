@@ -1,8 +1,10 @@
 # Phase 3: card payments with Stripe (test mode)
 
-**Branch:** `claude/phase-3-stripe` (pull request into
-`claude/project-thread-neb2vr`, the Phase 2 branch, so it shows only Phase 3's
-changes) · **Builds on:** [Phase 2](PHASE-2.md) · **Status:** ready for review
+**Branch:** `claude/phase-3-stripe` (pull request into `main`, which already
+holds Phase 2) · **Builds on:** [Phase 2](PHASE-2.md) · **Status:** ready for
+review. Includes two review commits by ChatGPT Codex (idempotent session
+creation, race-safe session publishing, SQLite transactions for payment
+updates; see ARCHITECTURE.md → Payments).
 
 Customers can now pay by card on Stripe's hosted payment page, or keep paying
 after ordering as in Phase 2. You choose which in Checkout settings. Card
@@ -70,15 +72,15 @@ first.
 
 ## How it was checked
 
-| Check                             | Result                                                                                                                                                                                                                                                                                                      |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run typecheck`               | No errors (also checked commit by commit)                                                                                                                                                                                                                                                                   |
-| `npm run lint`                    | No errors or warnings                                                                                                                                                                                                                                                                                       |
-| `npm run test:int`                | 132 passed. New (21): key and live-mode rules, payment choices, session lines and totals, card checkout, double submit, Stripe down then "Pay now", the webhook (forged signature, not configured, paid once, wrong amount, expiry restocking, stale session, refunds), the return page, the CLI event list |
-| `npm run test:e2e`                | 19 passed. New: the checkout choice and a card order when Stripe can't be reached (saved, stock held, "Pay now" retries without holding stock twice). Skipped unless the server has a Stripe key                                                                                                            |
-| `npm run build`                   | Production build succeeds; the Stripe SDK is not in any browser bundle                                                                                                                                                                                                                                      |
-| Upgrade from a Phase 2 DB         | Columns added in place, existing settings get "Pay after ordering only"                                                                                                                                                                                                                                     |
-| Manual, from the production build | Checkout choice, order page states, admin settings and order, at desktop and phone size                                                                                                                                                                                                                     |
+| Check                             | Result                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run typecheck`               | No errors (also checked commit by commit)                                                                                                                                                                                                                                                                                                                                |
+| `npm run lint`                    | No errors or warnings                                                                                                                                                                                                                                                                                                                                                    |
+| `npm run test:int`                | 142 passed. New (21 + 10 from the Codex review): key and live-mode rules, payment choices, session lines and totals, card checkout, double submit, Stripe down then "Pay now", the webhook (forged signature, not configured, paid once, wrong amount, expiry restocking, stale session, refunds), the return page, the CLI event list, duplicate deliveries and retries |
+| `npm run test:e2e`                | 19 passed. New: the checkout choice and a card order when Stripe can't be reached (saved, stock held, "Pay now" retries without holding stock twice). Skipped unless the server has a Stripe key                                                                                                                                                                         |
+| `npm run build`                   | Production build succeeds; the Stripe SDK is not in any browser bundle                                                                                                                                                                                                                                                                                                   |
+| Upgrade from a Phase 2 DB         | Columns added in place, existing settings get "Pay after ordering only"                                                                                                                                                                                                                                                                                                  |
+| Manual, from the production build | Checkout choice, order page states, admin settings and order, at desktop and phone size                                                                                                                                                                                                                                                                                  |
 
 **Not checked against the real Stripe API**: this container can't reach
 api.stripe.com, and no keys were used. The integration tests drive the real
