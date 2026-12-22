@@ -1,0 +1,256 @@
+# =============================================================================
+# CI: runs every check this project has, on Linux and Windows, on every push to
+# `main` / `feature/**` and on every pull request.
+#
+# What one run does (per operating system and Node.js version):
+#
+#   npm ci  ->  format check  ->  lint  ->  typecheck  ->  Vitest
+#           ->  seed sample data  ->  production build  ->  Playwright
+#
+# Then a small "CI result" job turns the whole matrix into ONE pass/fail
+# status, which is the check to require in GitHub's branch protection.
+#
+# Full explanation, how to read a failed run and how to reproduce it on your
+# machine: docs/CI.md.
+#
+# Conventions used below:
+#   - Every `uses:` is pinned to a major version tag (e.g. `@v6`). Dependabot
+#     (.github/dependabot.yml) opens a PR when a new major comes out.
+#   - Steps after `npm ci` use `if: ${{ !cancelled() && steps.install.outcome
+#     == 'success' }}` so that, say, a lint error does NOT hide whether the
+#     tests pass. You see every failure from one run instead of fixing them one
+#     push at a time. The job is still marked failed if any step failed.
+# =============================================================================
+
+name: CI
+
+on:
+  push:
+    # Long-lived branches. Other branches get CI through their pull request,
+    # which avoids running everything twice for the same commit.
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+    # Any pull request, into any branch.
+  workflow_dispatch:
+    # Adds a "Run workflow" button on the Actions tab, so any branch can be
+    # tested by hand without opening a pull request.
+
+# Least privilege: this workflow only reads the code. It never pushes, comments
+# or touches releases, so a compromised dependency can't do any of that either.
+permissions:
+  contents: read
+
+# If you push again while a run is still going on the same branch or PR, cancel
+# the old run: its result no longer matters. Runs on `main` are never
+# cancelled, so every commit on main keeps a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Environment shared by every job. These replace `.env`, which is git-ignored
+# and therefore never exists on a CI runner.
+env:
+  # Throwaway SQLite file, created by `npm run seed` below and deleted with the
+  # runner. Vitest ignores this and uses its own online-store.test.db
+  # (see vitest.config.mts).
+  DATABASE_URL: file:./online-store.ci.db
+  # Not a real secret: it only signs login tokens for the throwaway e2e admin
+  # inside this runner. Real secrets would go in GitHub's encrypted
+  # "Actions secrets" and be read with ${{ secrets.NAME }}.
+  PAYLOAD_SECRET: ci-only-secret-not-used-anywhere-else
+  NEXT_PUBLIC_SERVER_URL: http://localhost:3000
+  # Don't send Next.js usage telemetry from CI machines.
+  NEXT_TELEMETRY_DISABLED: '1'
+  # npm: skip the audit and funding banners during `npm ci` (faster, quieter
+  # logs). Security advisories are covered by Dependabot instead.
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+
+jobs:
+  test:
+    # Shows up in the PR checks list as e.g. "Test (windows-latest, Node 24)".
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    # A healthy run takes ~2 min on Linux and ~3 min on Windows. Anything past
+    # 20 min is a hang (usually a server that never came up), so stop it
+    # rather than burn the runner for GitHub's default of 6 hours.
+    timeout-minutes: 20
+
+    strategy:
+      # Keep the other combinations running when one fails, so a run tells you
+      # "fails only on Windows" or "fails only on Node 22".
+      fail-fast: false
+      matrix:
+        # The store is developed on Windows and will be hosted on Linux, so
+        # both must work.
+        os: [ubuntu-latest, windows-latest]
+        # Every Node.js LTS line this project supports (see "engines" in
+        # package.json), so a change that only breaks one line is caught.
+        # setup-node installs the newest release of each line. 26 is the
+        # current LTS and the recommended version for development.
+        # Deliberately explicit rather than `node-version-file: .nvmrc`: CI
+        # should prove all supported lines work, not only the recommended one.
+        # Update this list whenever "engines" changes.
+        node: ['22', '24', '26']
+
+    # Use bash on every OS (Windows runners ship Git Bash), so each `run:`
+    # below means the same thing everywhere.
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+        with:
+          # Don't leave the GitHub token in .git/config: nothing here pushes.
+          persist-credentials: false
+
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          # Without this, setup-node uses whatever version of the line is
+          # pre-installed on the runner image, which can lag weeks behind
+          # (Ubuntu had 26.13.1 when 26.15.0 was out). Always testing the
+          # newest release matches what people download from nodejs.org,
+          # and keeps us above the minimums in "engines".
+          check-latest: true
+          # Caches npm's download cache (~/.npm), keyed on package-lock.json,
+          # so `npm ci` doesn't re-download every package on each run.
+          cache: npm
+
+      - name: Show tool versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install dependencies (npm ci)
+        id: install
+        # `npm ci` installs exactly what package-lock.json says and fails if
+        # package.json and the lockfile disagree, unlike `npm install`.
+        run: npm ci
+
+      - name: Check formatting (Prettier)
+        id: format
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # On Windows this also proves .gitattributes keeps LF line endings:
+        # with CRLF checkouts every file would fail Prettier's check.
+        run: npm run format:check
+
+      - name: Lint (ESLint)
+        id: lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # setup-node registers a "problem matcher" for ESLint's output, so
+        # errors and warnings appear as annotations on the PR's changed lines.
+        run: npm run lint
+
+      - name: Typecheck (tsc)
+        id: typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # Also annotated on the PR via setup-node's tsc problem matcher.
+        run: npm run typecheck
+
+      - name: Integration tests (Vitest)
+        id: test-int
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # Uses its own online-store.test.db (vitest.config.mts). Vitest adds
+        # PR annotations for failing tests automatically on GitHub Actions.
+        run: npm run test:int
+
+      - name: Seed sample data
+        id: seed
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # Creates the database tables and the sample catalog, so the
+        # Playwright product-page test runs instead of being skipped. (The
+        # production server doesn't create tables itself; only dev mode and
+        # `payload run` do.) This also smoke-tests the seed script.
+        run: npm run seed
+
+      - name: Build (next build)
+        id: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+
+      - name: Install Playwright's Chromium
+        id: browsers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.seed.outcome == 'success' }}
+        # Playwright's docs advise against caching browsers: restoring the
+        # cache takes about as long as downloading (~6 s here).
+        # `--with-deps` installs the system libraries Chromium needs on Linux.
+        # It is left off on Windows, where it only adds the "Media Foundation"
+        # Windows feature (video codecs our tests don't use) and costs over
+        # 2 minutes per job. `--no-shell` skips the headless-shell build,
+        # which this project doesn't use (playwright.config.ts sets
+        # channel: 'chromium').
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} --no-shell chromium
+
+      - name: Browser tests (Playwright)
+        id: test-e2e
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        # With CI=true (set by GitHub), playwright.config.ts starts the
+        # production server (`npm run start`) on the build from above.
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        # Only when browser tests failed: the HTML report and traces show what
+        # the page looked like at each step. Download it from the run's
+        # "Artifacts" section, unzip, and run `npx playwright show-report <dir>`.
+        if: ${{ !cancelled() && steps.test-e2e.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-report-${{ matrix.os }}-node${{ matrix.node }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+      - name: Write job summary
+        # A table on the run's summary page with each check's result, so you
+        # can see at a glance what failed without opening the logs.
+        if: ${{ always() }}
+        env:
+          INSTALL: ${{ steps.install.outcome }}
+          FORMAT: ${{ steps.format.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          TYPECHECK: ${{ steps.typecheck.outcome }}
+          TEST_INT: ${{ steps.test-int.outcome }}
+          SEED: ${{ steps.seed.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TEST_E2E: ${{ steps.test-e2e.outcome }}
+        run: |
+          icon() { case "$1" in success) echo "✅ passed" ;; failure) echo "❌ failed" ;; skipped|"") echo "⏭️ skipped" ;; *) echo "$1" ;; esac; }
+          {
+            echo "### ${{ matrix.os }}, Node ${{ matrix.node }} ($(node --version))"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| npm ci | $(icon "$INSTALL") |"
+            echo "| Prettier | $(icon "$FORMAT") |"
+            echo "| ESLint | $(icon "$LINT") |"
+            echo "| TypeScript | $(icon "$TYPECHECK") |"
+            echo "| Vitest | $(icon "$TEST_INT") |"
+            echo "| Seed | $(icon "$SEED") |"
+            echo "| Build | $(icon "$BUILD") |"
+            echo "| Playwright | $(icon "$TEST_E2E") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # One status for the whole matrix. In branch protection, require "CI result"
+  # instead of the six "Test (...)" checks, so changing the matrix later
+  # (say, adding Node 28) never requires editing the protection rule.
+  ci-result:
+    name: CI result
+    if: ${{ always() }}
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any test job failed or was cancelled
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "At least one Test job did not pass. Open the failed job above for details."
+          exit 1
+      - name: All checks passed
+        run: echo "Every Test job passed on every OS and Node version."

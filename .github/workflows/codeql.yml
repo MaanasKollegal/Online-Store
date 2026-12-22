@@ -1,0 +1,80 @@
+# =============================================================================
+# CodeQL: GitHub's static security analysis. It reads the TypeScript/JavaScript
+# source (without running it) and looks for vulnerability patterns: cross-site
+# scripting, SQL/NoSQL injection, open redirects, unsafe regular expressions,
+# secrets in code, prototype pollution, and so on.
+#
+# Why now: the store is about to take orders (Phase 2) and payments (Phase 3),
+# and handles customers' names, addresses and phone numbers. CodeQL is free for
+# public repositories.
+#
+# Findings show up:
+#   - on pull requests, as annotations on the changed lines and a "CodeQL"
+#     check, and
+#   - in the repository's Security tab -> Code scanning (full list, with
+#     an explanation and fix advice for each).
+#
+# Docs: docs/CI.md -> "CodeQL".
+# =============================================================================
+
+name: CodeQL
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+  schedule:
+    # Every Monday 13:27 UTC (5:27 AM Pacific). Re-scans unchanged code with
+    # GitHub's newest queries, so newly discovered vulnerability patterns are
+    # caught too. (Scheduled runs only happen on the default branch, `main`.)
+    - cron: '27 13 * * 1'
+  workflow_dispatch:
+
+# Default for every job: read-only. The analyze job adds what it needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  analyze:
+    name: Analyze (javascript-typescript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Upload the results to the Security tab / pull request.
+      security-events: write
+      # Only needed if the repository is ever made private (CodeQL reads the
+      # workflow run's details); harmless on a public repository.
+      actions: read
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          # JavaScript/TypeScript is analysed straight from the source: no
+          # `npm ci` or build needed, so this job takes a few minutes.
+          build-mode: none
+          # The default queries plus extra security checks with somewhat more
+          # false positives. Worth it for code that handles orders and
+          # personal details. (`security-and-quality` would add style-type
+          # findings too; we have ESLint for that.)
+          queries: security-extended
+          # Which folders to skip (generated files, tests): see the file.
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Run the analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:javascript-typescript'

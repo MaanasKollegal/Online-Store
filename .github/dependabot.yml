@@ -1,0 +1,109 @@
+# =============================================================================
+# Dependabot: opens pull requests that update dependencies, so they don't
+# quietly go stale. Each PR runs the full CI (.github/workflows/ci.yml), which
+# is what makes it safe to merge one: green CI = the update didn't break
+# anything the tests cover.
+#
+# IMPORTANT: GitHub reads this file only from the repository's DEFAULT branch
+# (`main`), so edits take effect once they are merged into main.
+#
+# Docs: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+# How we handle these PRs: docs/CI.md -> "Dependabot".
+# =============================================================================
+
+version: 2
+
+updates:
+  # --- npm packages (package.json / package-lock.json) -------------------------
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      # Once a week is plenty for a small store, and batches the noise.
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Los_Angeles
+    # Don't wait on brand-new releases: a version must be public for a few
+    # days before Dependabot proposes it. Most malicious or broken npm
+    # releases are found and pulled within that window. (Security fixes skip
+    # the wait.)
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    # At most this many open update PRs at once.
+    open-pull-requests-limit: 5
+    # Conventional Commit titles, matching CONTRIBUTING.md and the PR title
+    # check: "build(deps): bump next from 16.4.6 to 16.4.7" and
+    # "build(deps-dev): bump vitest ...".
+    commit-message:
+      prefix: build
+      prefix-development: build
+      include: scope
+    # Groups: packages that must move together arrive in ONE pull request.
+    # A package goes into the first group it matches, top to bottom.
+    groups:
+      # Every Payload package is pinned to the same exact version (3.96.0).
+      # Mixing versions breaks the admin panel, so always update them together.
+      payload:
+        patterns:
+          - 'payload'
+          - '@payloadcms/*'
+      # Next.js and its ESLint config are released in lockstep.
+      nextjs:
+        patterns:
+          - 'next'
+          - 'eslint-config-next'
+          - '@next/*'
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - '@types/react'
+          - '@types/react-dom'
+      # Test runners and helpers.
+      testing:
+        patterns:
+          - 'vitest'
+          - '@vitest/*'
+          - '@vitejs/plugin-react'
+          - 'vite-tsconfig-paths'
+          - '@playwright/test'
+          - '@testing-library/*'
+          - 'jsdom'
+      # Everything else that is dev-only (Prettier, ESLint, TypeScript,
+      # Tailwind, tsx, ...): minor and patch updates in one weekly PR. Major
+      # updates still come one PR each, so a breaking change is easy to spot.
+      dev-tooling:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # @types/node must match the OLDEST Node.js line we support (22, see
+      # "engines" in package.json), not the newest. Otherwise TypeScript would
+      # accept Node APIs that crash on Node 22.
+      - dependency-name: '@types/node'
+        update-types:
+          - 'version-update:semver-major'
+
+  # --- GitHub Actions used by the workflows in .github/workflows ---------------
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Los_Angeles
+    cooldown:
+      default-days: 7
+    # "ci(deps): bump actions/checkout from 6 to 7"
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      # All action updates in a single PR.
+      github-actions:
+        patterns:
+          - '*'
